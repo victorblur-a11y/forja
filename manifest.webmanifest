@@ -1,0 +1,23 @@
+{
+  "name": "Forja · entrenos",
+  "short_name": "Forja",
+  "description": "Registro de entrenos de fuerza con descansos calculados, progresión de cargas, métricas, hitos y datos de Apple Salud.",
+  "lang": "es",
+  "start_url": "./#hoy",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0e1013",
+  "theme_color": "#0e1013",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+    {"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"}
+  ],
+  "shortcuts": [
+    {"name": "Entreno de hoy", "url": "./#hoy"},
+    {"name": "Progreso", "url": "./#progreso"},
+    {"name": "Salud", "url": "./#salud"}
+  ]
+}
