@@ -226,7 +226,8 @@ function suggest(eid,excl){
   else{reps=Math.min(e.max,Math.max(...ws.map(s=>+s.reps))+1);txt=`Mismo peso, <b>${fmtN(kg)} kg</b>, una rep más: objetivo ${reps} reps (rango ${e.min}–${e.max}).`}
   return{kg,reps,txt,last};
 }
-function restFor(e,s){
+function restFor(e,s,plan){
+  if(plan){let t=+plan;const rpe=+s.rpe||0;if(rpe>=9.5)t+=30;const rd=readiness();if(rd&&rd.score<45)t*=1.15;return Math.round(t/5)*5}
   const reps=+s.reps||e.min,c=e.tipo==='c';
   let t=reps<=5?(c?210:150):reps<=8?(c?150:105):reps<=12?(c?120:75):(c?90:60);
   const rpe=+s.rpe||0;if(rpe>=9.5)t+=45;else if(rpe>=9)t+=30;else if(rpe&&rpe<=7)t-=15;
@@ -355,7 +356,7 @@ V.hoy=()=>{
   h+=`<div class="kpis"><div class="kpi"><div class="num">${wv}</div><small>sesiones esta semana</small></div><div class="kpi"><div class="num">${st.streak}</div><small>semanas seguidas</small></div><div class="kpi"><div class="num">${st.cons??'–'}${st.cons!=null?'%':''}</div><small>constancia 4 semanas</small></div><div class="kpi"><div class="num">${st.prCount}</div><small>récords totales</small></div></div>`;
   h+=`<h2>${plan.length?'Plan de hoy':'Hoy es día de descanso'}</h2>`;
   if(hecho.length)h+=`<p class="mut">Ya registraste ${hecho.length} sesión hoy. Buen trabajo.</p>`;
-  h+=`<div class="grid">${[...plan,...(plan.length?[]:otras)].map(r=>`<div class="card"><h3>${esc(r.nombre)}</h3><p class="mut" style="font-size:14px">${r.ej.map(([e,n])=>`${esc(ex(e).nombre)} ${n}×`).join(' · ')}</p><button class="pri" data-act="start" data-r="${r.id}" style="width:100%;margin-top:8px">Empezar ${esc(r.nombre)}</button></div>`).join('')}</div>`;
+  h+=`<div class="grid">${[...plan,...(plan.length?[]:otras)].map(r=>`<div class="card"><h3>${esc(r.nombre)}</h3><p class="mut" style="font-size:14px">${r.ej.map(([e,n])=>`${esc(ex(e).nombre)} ${n}×`).join(' · ')}</p>${r.resumen?`<p style="font-size:14px">${esc(r.resumen)}</p>`:''}<button class="pri" data-act="start" data-r="${r.id}" style="width:100%;margin-top:8px">Empezar ${esc(r.nombre)}</button></div>`).join('')}</div>`;
   if(plan.length&&otras.length)h+=`<div class="row" style="margin-top:4px">${otras.map(r=>`<button class="ghost mini" data-act="start" data-r="${r.id}">${esc(r.nombre)}</button>`).join('')}<button class="ghost mini" data-act="start" data-r="">Sesión libre</button></div>`;
   else h+=`<div class="row"><button class="ghost mini" data-act="start" data-r="">Sesión libre</button></div>`;
   const last=st.S.slice(-4).reverse();
@@ -365,11 +366,16 @@ V.hoy=()=>{
 function logger(s){
   const mins=Math.round((Date.now()-s.inicio)/6e4),rd=readiness();
   let h=`<section class="hero"><small>${fechaL(s.fecha)} · ${esc(db.rutinas.find(r=>r.id===s.rutina)?.nombre||'Sesión libre')}</small><div class="row" style="align-items:flex-end;gap:22px"><div><div class="num" id="lmin">${mins}′</div><small>en curso</small></div><div><div class="num" id="lvol">${fmtN(Math.round(volS(s)))}</div><small>kg de volumen</small></div><div><div class="num" id="lset">${nSets(s)}</div><small>series</small></div></div>${rd?`<div class="chips"><span class="chip">Preparación ${rd.score} · ${rd.lab}</span></div>`:''}</section>`;
+  const rut=db.rutinas.find(r=>r.id===s.rutina),blq=f=>(s.bloques||[]).map((x,k)=>[x,k]).filter(([x])=>x.fase===f);
+  const blqH=f=>{const l=blq(f);return l.length?`<div class="card"><h3>${esc(f)}</h3><div class="list">${l.map(([x,k])=>`<div><button class="ok mini" style="width:44px;padding:0;${x.done?'background:var(--ok);color:#fff':''}" data-act="blq" data-k="${k}" aria-pressed="${!!x.done}" aria-label="Hecho">✓</button><span style="flex:1">${esc(x.t)}</span><small>${esc(x.d||'')}</small></div>`).join('')}</div></div>`:''};
+  if(rut&&rut.notas)h+=`<details><summary>Técnica y precauciones</summary><ul>${rut.notas.split('\n').filter(Boolean).map(l=>`<li>${esc(l)}</li>`).join('')}</ul></details>`;
+  h+=blqH('Calentamiento');
   s.items.forEach((it,i)=>{const e=ex(it.eid),sg=suggest(it.eid,s.id),b=best(it.eid,s.id);
-    h+=`<div class="ex"><header><h3>${esc(e.nombre)}</h3><small>${esc(e.grupo)} · ${e.min}–${e.max} reps${b?` · mejor e1RM ${fmtN(r1(b))} kg`:''}</small><button class="ghost mini" style="margin-inline-start:auto" data-act="rm-ex" data-i="${i}" aria-label="Quitar ejercicio">Quitar</button></header>
+    h+=`<div class="ex"><header><h3>${esc(e.nombre)}</h3><small>${esc(e.grupo)} · ${e.min===e.max?e.min:e.min+'–'+e.max} reps${it.rest?` · descanso ${it.rest} s`:''}${b?` · mejor e1RM ${fmtN(r1(b))} kg`:''}</small><button class="ghost mini" style="margin-inline-start:auto" data-act="rm-ex" data-i="${i}" aria-label="Quitar ejercicio">Quitar</button></header>
     <p class="sug">${sg.txt}</p><div class="sethd"><span>#</span><span>${e.corp?'Lastre kg':'kg'}</span><span>reps</span><span>RPE</span><span></span></div>
     ${it.sets.map((x,j)=>{const pr=x.done&&b&&e1(e,x)>b;return`<div class="set ${x.done?'done':''} ${pr?'pr':''}"><span class="n">${pr?'PR':j+1}</span><input inputmode="decimal" aria-label="Peso serie ${j+1}" data-s="${i},${j},kg" value="${esc(x.kg)}"><input inputmode="numeric" aria-label="Repeticiones serie ${j+1}" data-s="${i},${j},reps" value="${esc(x.reps)}"><select aria-label="RPE serie ${j+1}" data-s="${i},${j},rpe"><option value="">–</option>${[6,6.5,7,7.5,8,8.5,9,9.5,10].map(v=>`<option ${+x.rpe===v?'selected':''}>${v}</option>`).join('')}</select><button class="ok" data-act="done" data-i="${i}" data-j="${j}" aria-label="Serie hecha" aria-pressed="${!!x.done}">✓</button></div>`}).join('')}
     <div class="row" style="margin-top:8px"><button class="ghost mini" data-act="add-set" data-i="${i}">+ Serie</button>${it.sets.length>1?`<button class="ghost mini" data-act="rm-set" data-i="${i}">− Serie</button>`:''}</div></div>`});
+  h+=blqH('Cardio final');
   h+=`<div class="row" style="margin:8px 0 14px"><select id="addex" aria-label="Añadir ejercicio" style="flex:1"><option value="">Añadir ejercicio…</option>${GRUPOS.map(g=>`<optgroup label="${g}">${db.ejercicios.filter(e=>e.grupo===g).map(e=>`<option value="${e.id}">${esc(e.nombre)}</option>`).join('')}</optgroup>`).join('')}</select></div>
   <div class="row"><button class="pri" data-act="finish" style="flex:2">Terminar entreno</button><button class="ghost danger" data-act="cancel" style="flex:1">Descartar</button></div>
   <p class="mut" style="font-size:13px">RPE = esfuerzo percibido (10 = fallo; 8 = te quedaban 2 reps). El descanso se calcula con el tipo de ejercicio, las reps, el RPE, tu objetivo y tu preparación de hoy.</p>`;
@@ -462,7 +468,9 @@ V.mas=()=>{
   let h=`<h2 style="margin-top:20px">Perfil</h2><div class="card grid"><label>Peso corporal (kg)<input id="s-peso" inputmode="decimal" value="${esc(S.peso)}"></label><label>Edad<input id="s-edad" inputmode="numeric" value="${esc(S.edad)}"></label><label>Objetivo<select id="s-obj">${[['fuerza','Fuerza (descansos largos)'],['hipertrofia','Hipertrofia'],['resistencia','Resistencia (descansos cortos)']].map(([v,l])=>`<option value="${v}" ${S.objetivo===v?'selected':''}>${l}</option>`).join('')}</select></label><label style="display:flex;gap:10px;align-items:center;color:var(--ink)"><input type="checkbox" id="s-son" ${S.sonido?'checked':''} style="width:24px;min-height:24px;margin:0">Aviso sonoro al acabar el descanso</label></div>
   <h2>Rutinas</h2>${db.rutinas.map((r,ri)=>`<div class="card"><div class="row"><input data-r="${ri}" data-f="nombre" value="${esc(r.nombre)}" aria-label="Nombre de la rutina" style="flex:1;font-weight:600"><button class="ghost mini danger" data-act="rm-rut" data-i="${ri}">Borrar</button></div>
     <div class="row" style="margin:10px 0;gap:6px">${[1,2,3,4,5,6,0].map(d=>`<button class="mini ${r.dias.includes(d)?'pri':'ghost'}" data-act="rut-dia" data-i="${ri}" data-d="${d}" aria-pressed="${r.dias.includes(d)}">${DIAS[d]}</button>`).join('')}</div>
-    <div class="list">${r.ej.map(([e,n],k)=>`<div><span style="flex:1">${esc(ex(e).nombre)}</span><button class="ghost mini" data-act="rut-n" data-i="${ri}" data-k="${k}" data-v="-1" aria-label="Menos series">−</button><b>${n}</b><button class="ghost mini" data-act="rut-n" data-i="${ri}" data-k="${k}" data-v="1" aria-label="Más series">+</button><button class="ghost mini" data-act="rut-rm" data-i="${ri}" data-k="${k}" aria-label="Quitar">×</button></div>`).join('')}</div>
+    <div class="list">${r.ej.map(([e,n,rs],k)=>`<div><span style="flex:1">${esc(ex(e).nombre)}</span><label style="display:flex;align-items:center;gap:4px">Desc.<input data-rr="${ri},${k}" inputmode="numeric" value="${rs||''}" placeholder="auto" aria-label="Descanso en segundos" style="width:70px;min-height:36px;margin:0;text-align:center"> s</label><button class="ghost mini" data-act="rut-n" data-i="${ri}" data-k="${k}" data-v="-1" aria-label="Menos series">−</button><b>${n}</b><button class="ghost mini" data-act="rut-n" data-i="${ri}" data-k="${k}" data-v="1" aria-label="Más series">+</button><button class="ghost mini" data-act="rut-rm" data-i="${ri}" data-k="${k}" aria-label="Quitar">×</button></div>`).join('')}</div>
+    ${(r.bloques||[]).length?`<p class="mut" style="font-size:14px;margin-top:8px">${r.bloques.map(b=>`${esc(b.fase)}: ${esc(b.t)}`).join(' · ')}</p>`:''}
+    <label style="margin-top:8px">Técnica y notas (una por línea)<textarea data-rn="${ri}">${esc(r.notas||'')}</textarea></label>
     <select data-act-change="rut-add" data-i="${ri}" aria-label="Añadir ejercicio a la rutina" style="margin-top:8px"><option value="">Añadir ejercicio…</option>${db.ejercicios.map(e=>`<option value="${e.id}">${esc(e.nombre)}</option>`).join('')}</select></div>`).join('')}
   <button class="ghost" data-act="new-rut">+ Nueva rutina</button>
   <h2>Ejercicios</h2><div class="scroll"><table class="stack"><thead><tr><th>Nombre</th><th>Grupo</th><th>Tipo</th><th class="r">Reps</th><th class="r">Incremento</th></tr></thead><tbody>${db.ejercicios.map(e=>`<tr><td>${esc(e.nombre)}${e.corp?' <small>(peso corporal)</small>':''}</td><td>${esc(e.grupo)}</td><td>${e.tipo==='c'?'Compuesto':'Aislamiento'}</td><td class="r">${e.min}–${e.max}</td><td class="r">${fmtN(e.inc)} kg <button class="ghost mini" data-act="ed-ex" data-id="${e.id}">Editar</button></td></tr>`).join('')}</tbody></table></div>
@@ -485,7 +493,8 @@ function render(){
 function startSession(rid,fecha){
   const r=db.rutinas.find(x=>x.id===rid);const s={id:uid(),fecha:fecha||today(),rutina:rid||null,inicio:Date.now(),items:[]};
   db.sesiones.push(s);db.activa=s.id;
-  (r?r.ej:[]).forEach(([eid,n])=>s.items.push(newItem(eid,n,s.id)));
+  (r?r.ej:[]).forEach(([eid,n,rs])=>{const it=newItem(eid,n,s.id);if(rs)it.rest=rs;s.items.push(it)});
+  if(r&&r.bloques)s.bloques=r.bloques.map(b=>({...b,done:false}));
   save();location.hash='hoy';render();
 }
 function newItem(eid,n,sid){const sg=suggest(eid,sid);return{eid,sets:Array.from({length:n},()=>({kg:sg.kg,reps:sg.reps,rpe:'',done:false}))}}
@@ -502,7 +511,7 @@ function finish(){
   s.fin=Date.now();db.activa=null;rest=null;$('#rest').classList.remove('on');save();
   const after=stats(),nuevos=hitosOK(after).filter(x=>!hb.has(x)),prs=after.prs.filter(p=>p.fecha===s.fecha&&!before.prs.some(q=>q.fecha===p.fecha&&q.eid===p.eid));
   const w=db.salud.entrenos.find(x=>x.fecha===s.fecha&&/Fuerza/.test(x.tipo));
-  modal(`<h3 style="font-size:30px">Entreno completado</h3><div class="kpis"><div class="kpi"><div class="num">${Math.round((s.fin-s.inicio)/6e4)}′</div><small>duración</small></div><div class="kpi"><div class="num">${fmtN(Math.round(volS(s)))}</div><small>kg de volumen</small></div><div class="kpi"><div class="num">${nSets(s)}</div><small>series</small></div>${w?`<div class="kpi"><div class="num">${w.kcal}</div><small>kcal (Watch)</small></div>`:''}</div>
+  modal(`<h3 style="font-size:30px">Entreno completado</h3><div class="kpis"><div class="kpi"><div class="num">${Math.round((s.fin-s.inicio)/6e4)}′</div><small>duración</small></div><div class="kpi"><div class="num">${fmtN(Math.round(volS(s)))}</div><small>kg de volumen</small></div><div class="kpi"><div class="num">${nSets(s)}</div><small>series</small></div>${w?`<div class="kpi"><div class="num">${w.kcal}</div><small>kcal (Watch)</small></div>`:''}${(s.bloques||[]).some(x=>x.done&&x.min)?`<div class="kpi"><div class="num">${s.bloques.filter(x=>x.done).reduce((a,x)=>a+(+x.min||0),0)}′</div><small>cardio y calentamiento</small></div>`:''}</div>
   ${prs.length?`<h3>Récords nuevos</h3><ul>${prs.map(p=>`<li><b>${esc(ex(p.eid).nombre)}</b>: ${fmtN(r1(p.v))} kg e1RM (+${fmtN(r1(p.v-p.prev))})</li>`).join('')}</ul>`:''}
   ${nuevos.length?`<h3>Hitos desbloqueados</h3><ul>${nuevos.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
   <button class="pri" style="width:100%;margin-top:12px" data-act="close">Hecho</button>`);
@@ -523,12 +532,13 @@ document.addEventListener('click',async ev=>{
   else if(a==='done'){unlockAudio();const it=s.items[i],x=it.sets[+b.dataset.j],e=ex(it.eid);x.done=!x.done;
     if(x.done){x.ts=Date.now();if(x.kg===''||x.reps===''){x.done=false;toast('Pon peso y repeticiones');return}
       const pb=best(it.eid,s.id),nx=it.sets.find(y=>!y.done);if(pb&&e1(e,x)>pb)toast(`Nuevo récord en ${e.nombre}: ${fmtN(r1(e1(e,x)))} kg de 1RM estimado`);
-      const sec=restFor(e,x);startRest(sec,nx?`Luego: ${e.nombre}`:'Luego: siguiente ejercicio');
+      const sec=restFor(e,x,it.rest);startRest(sec,nx?`Luego: ${e.nombre}`:'Luego: siguiente ejercicio');
       if(nx&&nx.kg==='')nx.kg=x.kg}
     save();render()}
   else if(a==='add-set'){const it=s.items[i],l=it.sets[it.sets.length-1]||{kg:'',reps:''};it.sets.push({kg:l.kg,reps:l.reps,rpe:'',done:false});save();render()}
   else if(a==='rm-set'){s.items[i].sets.pop();save();render()}
   else if(a==='rm-ex'){s.items.splice(i,1);save();render()}
+  else if(a==='blq'){const x=s.bloques[+b.dataset.k];x.done=!x.done;save();render()}
   else if(a==='finish')finish();
   else if(a==='cancel'){if(await ask('¿Descartar este entreno? Se perderán las series.','Descartar')){db.sesiones=db.sesiones.filter(x=>x!==s);db.activa=null;rest=null;$('#rest').classList.remove('on');save();render()}}
   else if(a==='rest-add'&&rest){rest.end+=+b.dataset.v*1e3;rest.total=Math.max(rest.total,(rest.end-Date.now())/1e3);rest.fired=false;$('#rest').classList.remove('end');tick()}
@@ -548,8 +558,8 @@ document.addEventListener('click',async ev=>{
   else if(a==='ed-ex')editEx(b.dataset.id);
   else if(a==='exp')download(`forja-${today()}.json`,JSON.stringify(db));
   else if(a==='copy'){try{await navigator.clipboard.writeText(JSON.stringify(db));toast('Copia en el portapapeles')}catch(e){toast('No se pudo copiar')}}
-  else if(a==='demo'){if(await ask('¿Reemplazar tus datos por los de ejemplo?','Cargar')){db=seed();save();render()}}
-  else if(a==='reset'){if(await ask('¿Borrar todos los entrenos y datos de salud? Las rutinas y ejercicios vuelven a los de serie.','Borrar todo')){db=fresh();save();location.hash='hoy';render()}}
+  else if(a==='demo'){if(await ask('¿Reemplazar tus datos por los de ejemplo?','Cargar')){db=seed();applyPresets();save();render()}}
+  else if(a==='reset'){if(await ask('¿Borrar todos los entrenos y datos de salud? Las rutinas y ejercicios vuelven a los de serie.','Borrar todo')){db=fresh();applyPresets();save();location.hash='hoy';render()}}
   else if(a==='close')close();
 });
 $('#modal').addEventListener('click',e=>{if(e.target.id==='modal')close()});
@@ -560,20 +570,35 @@ document.addEventListener('change',async ev=>{
   else if(t.id==='addex'&&t.value){s.items.push(newItem(t.value,3,s.id));save();render()}
   else if(t.id==='selex'){selEx=t.value;render()}
   else if(t.dataset.actChange==='rut-add'&&t.value){db.rutinas[+t.dataset.i].ej.push([t.value,3]);save();render()}
+  else if(t.dataset.rr){const[ri,k]=t.dataset.rr.split(',').map(Number);const v=parseInt(t.value)||0;const e=db.rutinas[ri].ej[k];if(v)e[2]=v;else e.length=2;save()}
+  else if(t.dataset.rn!=null){db.rutinas[+t.dataset.rn].notas=t.value;save()}
   else if(t.dataset.r!=null&&t.dataset.f==='nombre'){db.rutinas[+t.dataset.r].nombre=t.value.trim()||'Rutina';save()}
   else if(t.id==='s-peso'){db.settings.peso=parseFloat(t.value.replace(',','.'))||0;save()}
   else if(t.id==='s-edad'){db.settings.edad=+t.value||0;save()}
   else if(t.id==='s-obj'){db.settings.objetivo=t.value;save()}
   else if(t.id==='s-son'){db.settings.sonido=t.checked;save()}
   else if(t.id==='xml'&&t.files[0]){const p=$('#xmlp');p.textContent='Leyendo…';try{const r=await importXML(t.files[0],x=>p.textContent=`Procesando ${Math.round(x*100)}% de ${fmtN(Math.round(t.files[0].size/1048576))} MB…`);toast(`Importados ${r.nd} días y ${r.nW} entrenos`);render()}catch(e){p.textContent='No se pudo leer el archivo: '+e.message}}
-  else if(t.id==='imp'&&t.files[0]){try{const o=JSON.parse(await t.files[0].text());if(!o.sesiones||!o.ejercicios)throw 0;if(await ask('¿Reemplazar tus datos por esta copia?','Restaurar')){db=o;save();render();toast('Copia restaurada')}}catch(e){toast('Ese archivo no es una copia de Forja')}}
+  else if(t.id==='imp'&&t.files[0]){try{const o=JSON.parse(await t.files[0].text());if(!o.sesiones||!o.ejercicios)throw 0;if(await ask('¿Reemplazar tus datos por esta copia?','Restaurar')){db=o;applyPresets();save();render();toast('Copia restaurada')}}catch(e){toast('Ese archivo no es una copia de Forja')}}
 });
 addEventListener('hashchange',render);
 
 /* ---------- arranque ---------- */
+const PRESETS=[{id:'tiron-hb',
+  ejercicios:[['jalon-amp','Jalón al pecho agarre amplio','Espalda','c',2.5,10,12],['remo-polea','Remo sentado en polea agarre neutro','Espalda','c',2.5,10,12],['remo-maq','Remo en máquina con pecho apoyado','Espalda','c',2.5,10,12],['pullover','Pullover en polea alta con cuerda','Espalda','a',2.5,12,15],['facepull','Face pull con cuerda','Hombro','a',2.5,12,15],['curl-z','Curl con barra Z','Bíceps','a',2.5,10,12],['curl-incl','Curl inclinado con mancuernas','Bíceps','a',1,10,12],['martillo','Curl martillo alternado','Bíceps','a',1,12,12],['predicador','Curl predicador en máquina','Bíceps','a',2.5,12,15]],
+  rutina:{id:'tiron-hb',nombre:'Tirón · espalda y bíceps',resumen:'75–90 min · 29 series · 30 min de elíptica',
+    ej:[['jalon-amp',4,90],['remo-polea',4,90],['remo-maq',3,90],['pullover',3,60],['facepull',3,60],['curl-z',4,75],['curl-incl',3,60],['martillo',3,60],['predicador',2,60]],
+    bloques:[{fase:'Calentamiento',t:'Elíptica',d:'10 min',min:10},{fase:'Calentamiento',t:'Movilidad de hombros y escápulas',d:'5 min',min:5},{fase:'Calentamiento',t:'Jalón al pecho con peso ligero',d:'2 × 15'},{fase:'Cardio final',t:'Elíptica a intensidad moderada y constante',d:'15 min',min:15},{fase:'Cardio final',t:'Elíptica bajando la intensidad poco a poco',d:'últimos 5 min',min:5}],
+    notas:'Espalda: dirige el movimiento con los codos y evita balancear el torso.\nBíceps: codos estables, sin impulsarte con la cadera.\nFase negativa: controla el descenso 2–3 segundos.\nIntensidad: termina cada serie con 1–3 repeticiones en reserva (RPE 7–9).\nCarga: sube el peso cuando completes todas las repeticiones con buena técnica.\nCiática: prioriza los remos con pecho apoyado; evita de momento el peso muerto pesado y el remo inclinado libre si notas molestias lumbares.'}}];
+function applyPresets(){
+  db.presets=db.presets||[];
+  PRESETS.forEach(p=>{if(db.presets.includes(p.id))return;
+    p.ejercicios.forEach(([id,nombre,grupo,tipo,inc,min,max])=>{if(!db.ejercicios.some(e=>e.id===id))db.ejercicios.push({id,nombre,grupo,tipo,inc,min,max,corp:false})});
+    const old=db.rutinas.find(r=>r.id==='pull'),dias=old?old.dias:[2,5];if(old){old.dias=[];if(!/anterior/.test(old.nombre))old.nombre+=' (anterior)'}
+    db.rutinas=db.rutinas.filter(r=>r.id!==p.rutina.id);db.rutinas.push({...JSON.parse(JSON.stringify(p.rutina)),dias:[...dias]});db.presets.push(p.id)});
+}
 function start(d){
   try{db=JSON.parse(localStorage.getItem(K))}catch(e){}
-  db=db||d?.db||seed();
+  db=db||d?.db||seed();applyPresets();
   const q=new URLSearchParams(location.search).get('hk');
   if(q){const n=importShortcut(q);history.replaceState(null,'',location.pathname+location.hash);setTimeout(()=>toast(`Salud: ${n} valores importados del Atajo`),300)}
   save();render();
