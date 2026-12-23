@@ -165,7 +165,7 @@ const fmtN=v=>Number(v).toLocaleString('es-ES',{maximumFractionDigits:1});
 const fmtT=s=>`${Math.floor(s/60)}:${pad(Math.max(0,Math.floor(s%60)))}`;
 const DIAS=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
 const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
-const GRUPOS=['Pecho','Espalda','Hombro','Bíceps','Tríceps','Cuádriceps','Isquios','Glúteo','Gemelos','Core'];
+const GRUPOS=['Pecho','Espalda','Hombro','Bíceps','Tríceps','Cuádriceps','Isquios','Glúteo','Aductores','Abductores','Gemelos','Core'];
 const fechaL=s=>{const d=pd(s);return `${DIAS[d.getDay()]} ${d.getDate()} ${MESES[d.getMonth()].slice(0,3)}`};
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(db))}catch(e){}};
 const ex=id=>db.ejercicios.find(e=>e.id===id)||{id,nombre:'(borrado)',grupo:'Core',tipo:'a',inc:2.5,min:8,max:12};
@@ -254,6 +254,20 @@ function readiness(d=today()){
   const tip=score>=75?'Buen día para intentar récords o subir carga en los básicos.':score>=45?'Sigue el plan con normalidad; RPE 7–9.':'Baja el volumen ~30%, RPE ≤7, o cambia por movilidad / cardio suave.';
   return{score,lab,tip,f,cur};
 }
+const ROT=()=>{const R=db.settings.rotacion;return R&&R.on?{...R,orden:R.orden.filter(id=>db.rutinas.some(r=>r.id===id))}:null};
+const isTrain=f=>{const R=ROT(),dow=pd(f).getDay();return R?R.dias.includes(dow):db.rutinas.some(r=>r.dias.includes(dow))};
+function planMap(){
+  const R=ROT(),t=today(),m={};
+  if(!R||!R.orden.length){for(let i=0;i<70;i++){const f=addD(t,i),r=db.rutinas.find(r=>r.dias.includes(pd(f).getDay()));if(r)m[f]=r.id}return m}
+  const n=R.orden.length,rs=sortS().filter(s=>s.fin&&R.orden.includes(s.rutina));
+  let last=rs.filter(s=>s.fecha<t).at(-1),ptr=last?(R.orden.indexOf(last.rutina)+1)%n:0;
+  if(R.next&&!rs.some(s=>s.fin>R.next.ts)&&R.orden.includes(R.next.id))ptr=R.orden.indexOf(R.next.id);
+  const hoy=rs.filter(s=>s.fecha===t).at(-1);let i=0;
+  if(hoy){m[t]=hoy.rutina;ptr=(R.orden.indexOf(hoy.rutina)+1)%n;i=1}
+  for(;i<70;i++){const f=addD(t,i);if(R.dias.includes(pd(f).getDay()))m[f]=R.orden[ptr++%n]}
+  return m;
+}
+const activo=f=>{const R=ROT();return R&&(R.activo||[]).includes(pd(f).getDay())};
 function stats(){
   const S=sortS().filter(s=>s.fin),t=today();
   const wkSet=new Set(S.map(s=>wk(s.fecha)));Object.entries(db.marcas).forEach(([f,m])=>m==='hecho'&&wkSet.add(wk(f)));
@@ -262,7 +276,7 @@ function stats(){
   const bestE={},prs=[];let prCount=0;
   S.forEach(s=>s.items.forEach(it=>{const e=ex(it.eid),d=doneSets(it);if(!d.length)return;const m=Math.max(...d.map(x=>e1(e,x)));if(bestE[it.eid]&&m>bestE[it.eid]+.01){prCount++;prs.push({fecha:s.fecha,eid:it.eid,v:m,prev:bestE[it.eid]})}bestE[it.eid]=Math.max(bestE[it.eid]||0,m)}));
   const vol=S.reduce((a,s)=>a+volS(s),0),sets=S.reduce((a,s)=>a+nSets(s),0);
-  let plan=0,hecho=0;for(let i=1;i<=28;i++){const f=addD(t,-i),dow=pd(f).getDay();if(db.rutinas.some(r=>r.dias.includes(dow))){plan++;if(S.some(s=>s.fecha===f)||db.marcas[f]==='hecho')hecho++}}
+  let plan=0,hecho=0;for(let i=1;i<=28;i++){const f=addD(t,-i),dow=pd(f).getDay();if(isTrain(f)){plan++;if(S.some(s=>s.fecha===f)||db.marcas[f]==='hecho')hecho++}}
   const bw=+db.settings.peso||0;
   return{S,n:S.length,streak,bestStreak,prCount,prs,bestE,vol,sets,cons:plan?Math.round(hecho/plan*100):null,rel:k=>bw&&bestE[k]?bestE[k]/bw:0};
 }
@@ -344,7 +358,7 @@ const V={};
 V.hoy=()=>{
   const s=db.sesiones.find(x=>x.id===db.activa);if(s)return logger(s);
   const t=today(),dow=new Date().getDay(),rd=readiness(),st=stats(),hecho=st.S.filter(x=>x.fecha===t);
-  const plan=db.rutinas.filter(r=>r.dias.includes(dow)),otras=db.rutinas.filter(r=>!r.dias.includes(dow));
+  const pm=planMap()[t],plan=db.rutinas.filter(r=>r.id===pm),otras=db.rutinas.filter(r=>r.id!==pm&&!/\(anterior\)/.test(r.nombre));
   const wv=st.S.filter(x=>wk(x.fecha)===wk(t)).length;
   let h=`<section class="hero">`;
   if(rd){const c=rd.score>=75?'#35c27f':rd.score>=45?'#f0b429':'#ff6b70',a=rd.score/100*2*Math.PI*48;
@@ -354,9 +368,10 @@ V.hoy=()=>{
   h+=`</section>`;
   if(db.settings.ejemplo)h+=`<div class="banner">Estás viendo datos de ejemplo.<button class="pri" data-act="reset">Borrar y empezar con los míos</button></div>`;
   h+=`<div class="kpis"><div class="kpi"><div class="num">${wv}</div><small>sesiones esta semana</small></div><div class="kpi"><div class="num">${st.streak}</div><small>semanas seguidas</small></div><div class="kpi"><div class="num">${st.cons??'–'}${st.cons!=null?'%':''}</div><small>constancia 4 semanas</small></div><div class="kpi"><div class="num">${st.prCount}</div><small>récords totales</small></div></div>`;
-  h+=`<h2>${plan.length?'Plan de hoy':'Hoy es día de descanso'}</h2>`;
+  h+=`<h2>${plan.length?'Plan de hoy':activo(t)?'Hoy toca descanso activo':'Hoy es día de descanso'}</h2>`;
+  if(!plan.length&&activo(t))h+=`<p class="mut">Camina, haz movilidad o cardio suave de 20–30 min. Sin pesas.</p>`;
   if(hecho.length)h+=`<p class="mut">Ya registraste ${hecho.length} sesión hoy. Buen trabajo.</p>`;
-  h+=`<div class="grid">${[...plan,...(plan.length?[]:otras)].map(r=>`<div class="card"><h3>${esc(r.nombre)}</h3><p class="mut" style="font-size:14px">${r.ej.map(([e,n])=>`${esc(ex(e).nombre)} ${n}×`).join(' · ')}</p>${r.resumen?`<p style="font-size:14px">${esc(r.resumen)}</p>`:''}<button class="pri" data-act="start" data-r="${r.id}" style="width:100%;margin-top:8px">Empezar ${esc(r.nombre)}</button></div>`).join('')}</div>`;
+  h+=`<div class="grid">${[...plan,...(plan.length?[]:otras)].map(r=>`<div class="card"><h3>${esc(r.nombre)}</h3><p class="mut" style="font-size:14px">${r.ej.map(([e,n])=>`${esc(ex(e).nombre)} ${n}×`).join(' · ')}</p>${r.resumen?`<p style="font-size:14px">${esc(r.resumen)}</p>`:''}${r.primera&&!db.sesiones.some(x=>x.fin&&x.rutina===r.id)?`<p style="font-size:14px;color:var(--acc)">Primera sesión: volumen reducido para valorar tu recuperación.</p>`:''}<button class="pri" data-act="start" data-r="${r.id}" style="width:100%;margin-top:8px">Empezar ${esc(r.nombre)}</button></div>`).join('')}</div>`;
   if(plan.length&&otras.length)h+=`<div class="row" style="margin-top:4px">${otras.map(r=>`<button class="ghost mini" data-act="start" data-r="${r.id}">${esc(r.nombre)}</button>`).join('')}<button class="ghost mini" data-act="start" data-r="">Sesión libre</button></div>`;
   else h+=`<div class="row"><button class="ghost mini" data-act="start" data-r="">Sesión libre</button></div>`;
   const last=st.S.slice(-4).reverse();
@@ -387,18 +402,18 @@ V.calendario=()=>{
   const S=sortS().filter(s=>s.fin),byD={};S.forEach(s=>(byD[s.fecha]=byD[s.fecha]||[]).push(s));
   const wo={};db.salud.entrenos.forEach(w=>(wo[w.fecha]=wo[w.fecha]||[]).push(w));
   const vols=Object.values(byD).map(a=>a.reduce((x,s)=>x+volS(s),0)),med=vols.sort((a,b)=>a-b)[vols.length>>1]||1;
-  const mS=S.filter(s=>s.fecha.slice(0,7)===calM.slice(0,7)),st=stats();
+  const mS=S.filter(s=>s.fecha.slice(0,7)===calM.slice(0,7)),st=stats(),pm=planMap();
   let h=`<h2 style="margin-top:20px">Calendario</h2><div class="kpis"><div class="kpi"><div class="num">${mS.length}</div><small>sesiones en ${MESES[mo]}</small></div><div class="kpi"><div class="num">${fmtN(Math.round(mS.reduce((a,s)=>a+volS(s),0)/100)/10)} t</div><small>tonelaje del mes</small></div><div class="kpi"><div class="num">${st.streak}</div><small>semanas seguidas (mejor ${st.bestStreak})</small></div></div>
   <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><button class="ghost mini" data-act="cal" data-v="-1" aria-label="Mes anterior">‹</button><h3 style="margin:0;text-transform:capitalize">${MESES[mo]} ${y}</h3><button class="ghost mini" data-act="cal" data-v="1" aria-label="Mes siguiente">›</button></div>
   <div class="cal">${['L','M','X','J','V','S','D'].map(d=>`<div class="h">${d}</div>`).join('')}`;
   for(let i=0;i<off;i++)h+='<div></div>';
   for(let d=1;d<=dim;d++){const f=`${y}-${pad(mo+1)}-${pad(d)}`,v=(byD[f]||[]).reduce((a,s)=>a+volS(s),0),mk=db.marcas[f],dow=pd(f).getDay();
-    let c=v?(v>=med*.8?'t':'t1'):mk==='hecho'?'t1':mk==='descanso'?'r':'';if(!v&&!mk&&f>=t&&db.rutinas.some(r=>r.dias.includes(dow)))c+=' p';
+    let c=v?(v>=med*.8?'t':'t1'):mk==='hecho'?'t1':mk==='descanso'?'r':'';if(!v&&!mk&&f>=t&&pm[f])c+=' p';
     if(f===t)c+=' hoy';if(f===calSel)c+=' sel';
     h+=`<button class="${c}" data-act="day" data-f="${f}" aria-label="${fechaL(f)}">${d}${(wo[f]||[]).some(w=>!/Fuerza/.test(w.tipo))?'<i></i>':''}</button>`}
   h+=`</div><div class="legend"><span>Entrenado</span><span class="l2">Descanso</span><span class="l3">Planificado</span><span class="l4">Cardio del Watch</span></div></div>`;
   const f=calSel,ss=byD[f]||[],ws=wo[f]||[],hd=db.salud.dias[f];
-  h+=`<h2>${fechaL(f)}</h2><div class="row">${db.marcas[f]!=='hecho'&&!ss.length?`<button class="ghost mini" data-act="mark" data-v="hecho">Marcar entrenado</button>`:''}${db.marcas[f]!=='descanso'?`<button class="ghost mini" data-act="mark" data-v="descanso">Marcar descanso</button>`:''}${db.marcas[f]?`<button class="ghost mini" data-act="mark" data-v="">Quitar marca</button>`:''}${!db.activa&&f<=t?`<button class="ghost mini" data-act="start-on" data-f="${f}">Registrar sesión este día</button>`:''}</div>`;
+  h+=`<h2>${fechaL(f)}</h2>${f>=t&&pm[f]&&!ss.length?`<p>Planificado: <b>${esc(db.rutinas.find(r=>r.id===pm[f])?.nombre)}</b></p>`:f>=t&&activo(f)?`<p>Descanso activo</p>`:''}<div class="row">${db.marcas[f]!=='hecho'&&!ss.length?`<button class="ghost mini" data-act="mark" data-v="hecho">Marcar entrenado</button>`:''}${db.marcas[f]!=='descanso'?`<button class="ghost mini" data-act="mark" data-v="descanso">Marcar descanso</button>`:''}${db.marcas[f]?`<button class="ghost mini" data-act="mark" data-v="">Quitar marca</button>`:''}${!db.activa&&f<=t?`<button class="ghost mini" data-act="start-on" data-f="${f}">Registrar sesión este día</button>`:''}</div>`;
   ss.forEach(s=>{h+=`<div class="card"><div class="row"><h3 style="margin:0">${esc(db.rutinas.find(r=>r.id===s.rutina)?.nombre||'Sesión libre')}</h3><small>${Math.round((s.fin-s.inicio)/6e4)} min · ${fmtN(Math.round(volS(s)))} kg · ${nSets(s)} series</small><button class="ghost mini danger" style="margin-inline-start:auto" data-act="del-s" data-id="${s.id}">Borrar</button></div>
     <table class="stack"><thead><tr><th>Ejercicio</th><th>Series</th><th class="r">e1RM</th></tr></thead><tbody>${s.items.filter(it=>doneSets(it).length).map(it=>{const e=ex(it.eid),d=doneSets(it);return`<tr><td>${esc(e.nombre)}</td><td>${d.map(x=>`${fmtN(x.kg)}×${x.reps}${x.rpe?' @'+x.rpe:''}`).join(', ')}</td><td class="r">${fmtN(r1(Math.max(...d.map(x=>e1(e,x)))))}</td></tr>`}).join('')}</tbody></table></div>`});
   if(ws.length)h+=`<div class="card list">${ws.map(w=>`<div><span class="dot" style="background:var(--blue)"></span><b>${esc(w.tipo)}</b><span class="mut">${esc(w.fuente)}</span><span style="margin-inline-start:auto">${w.min} min · ${w.kcal} kcal${w.fcMed?` · FC ${w.fcMed} (${zonas(w.fcMed)[0]})`:''}</span></div>`).join('')}</div>`;
@@ -466,8 +481,13 @@ V.salud=()=>{
 V.mas=()=>{
   const S=db.settings;
   let h=`<h2 style="margin-top:20px">Perfil</h2><div class="card grid"><label>Peso corporal (kg)<input id="s-peso" inputmode="decimal" value="${esc(S.peso)}"></label><label>Edad<input id="s-edad" inputmode="numeric" value="${esc(S.edad)}"></label><label>Objetivo<select id="s-obj">${[['fuerza','Fuerza (descansos largos)'],['hipertrofia','Hipertrofia'],['resistencia','Resistencia (descansos cortos)']].map(([v,l])=>`<option value="${v}" ${S.objetivo===v?'selected':''}>${l}</option>`).join('')}</select></label><label style="display:flex;gap:10px;align-items:center;color:var(--ink)"><input type="checkbox" id="s-son" ${S.sonido?'checked':''} style="width:24px;min-height:24px;margin:0">Aviso sonoro al acabar el descanso</label></div>
-  <h2>Rutinas</h2>${db.rutinas.map((r,ri)=>`<div class="card"><div class="row"><input data-r="${ri}" data-f="nombre" value="${esc(r.nombre)}" aria-label="Nombre de la rutina" style="flex:1;font-weight:600"><button class="ghost mini danger" data-act="rm-rut" data-i="${ri}">Borrar</button></div>
-    <div class="row" style="margin:10px 0;gap:6px">${[1,2,3,4,5,6,0].map(d=>`<button class="mini ${r.dias.includes(d)?'pri':'ghost'}" data-act="rut-dia" data-i="${ri}" data-d="${d}" aria-pressed="${r.dias.includes(d)}">${DIAS[d]}</button>`).join('')}</div>
+  <h2>Rutinas</h2>${(()=>{const R=db.settings.rotacion;if(!R)return'';const pm=planMap(),nx=Object.entries(pm).find(([f])=>f>today()||f===today()&&!sortS().some(s=>s.fin&&s.fecha===f));
+    return`<div class="card"><label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-weight:600"><input type="checkbox" id="rot-on" ${R.on?'checked':''} style="width:24px;min-height:24px;margin:0">Rotación ${R.orden.map(id=>esc(db.rutinas.find(r=>r.id===id)?.nombre.split(' ·')[0]||'')).join(' → ')}</label>
+    <p class="mut" style="font-size:14px">Cada día de entreno toca la siguiente rutina, aunque te saltes un día. Días de entreno:</p>
+    <div class="row" style="gap:6px">${[1,2,3,4,5,6,0].map(d=>`<button class="mini ${R.dias.includes(d)?'pri':'ghost'}" data-act="rot-dia" data-d="${d}" aria-pressed="${R.dias.includes(d)}">${DIAS[d]}</button>`).join('')}</div>
+    ${R.on?`<label style="margin-top:10px">Siguiente en la rotación${nx?` (${fechaL(nx[0])})`:''}<select id="rot-next">${R.orden.map(id=>`<option value="${id}" ${nx&&nx[1]===id?'selected':''}>${esc(db.rutinas.find(r=>r.id===id)?.nombre||id)}</option>`).join('')}</select></label>`:''}</div>`})()}
+  ${db.rutinas.map((r,ri)=>`<div class="card"><div class="row"><input data-r="${ri}" data-f="nombre" value="${esc(r.nombre)}" aria-label="Nombre de la rutina" style="flex:1;font-weight:600"><button class="ghost mini danger" data-act="rm-rut" data-i="${ri}">Borrar</button></div>
+    ${ROT()?'':`<div class="row" style="margin:10px 0;gap:6px">${[1,2,3,4,5,6,0].map(d=>`<button class="mini ${r.dias.includes(d)?'pri':'ghost'}" data-act="rut-dia" data-i="${ri}" data-d="${d}" aria-pressed="${r.dias.includes(d)}">${DIAS[d]}</button>`).join('')}</div>`}
     <div class="list">${r.ej.map(([e,n,rs],k)=>`<div><span style="flex:1">${esc(ex(e).nombre)}</span><label style="display:flex;align-items:center;gap:4px">Desc.<input data-rr="${ri},${k}" inputmode="numeric" value="${rs||''}" placeholder="auto" aria-label="Descanso en segundos" style="width:70px;min-height:36px;margin:0;text-align:center"> s</label><button class="ghost mini" data-act="rut-n" data-i="${ri}" data-k="${k}" data-v="-1" aria-label="Menos series">−</button><b>${n}</b><button class="ghost mini" data-act="rut-n" data-i="${ri}" data-k="${k}" data-v="1" aria-label="Más series">+</button><button class="ghost mini" data-act="rut-rm" data-i="${ri}" data-k="${k}" aria-label="Quitar">×</button></div>`).join('')}</div>
     ${(r.bloques||[]).length?`<p class="mut" style="font-size:14px;margin-top:8px">${r.bloques.map(b=>`${esc(b.fase)}: ${esc(b.t)}`).join(' · ')}</p>`:''}
     <label style="margin-top:8px">Técnica y notas (una por línea)<textarea data-rn="${ri}">${esc(r.notas||'')}</textarea></label>
@@ -493,7 +513,8 @@ function render(){
 function startSession(rid,fecha){
   const r=db.rutinas.find(x=>x.id===rid);const s={id:uid(),fecha:fecha||today(),rutina:rid||null,inicio:Date.now(),items:[]};
   db.sesiones.push(s);db.activa=s.id;
-  (r?r.ej:[]).forEach(([eid,n,rs,ref])=>{const it=newItem(eid,n,s.id);if(rs)it.rest=rs;if(ref)it.ref=ref;s.items.push(it)});
+  const first=r&&r.primera&&!db.sesiones.some(x=>x.fin&&x.rutina===r.id);
+  (r?r.ej:[]).forEach(([eid,n,rs,ref])=>{const it=newItem(eid,first?(r.primera[eid]??n):n,s.id);if(rs)it.rest=rs;if(ref)it.ref=ref;s.items.push(it)});
   if(r&&r.bloques)s.bloques=r.bloques.map(b=>({...b,done:false}));
   save();location.hash='hoy';render();
 }
@@ -550,6 +571,7 @@ document.addEventListener('click',async ev=>{
   else if(a==='paste-sc'){const n=importShortcut($('#sc').value);toast(n?`Importados ${n} valores`:'No se reconoció ningún dato');if(n)render()}
   else if(a==='clip-sc'){try{$('#sc').value=await navigator.clipboard.readText()}catch(e){toast('Mantén pulsado el cuadro y elige Pegar')}}
   else if(a==='manual'){const n=mergeDay(today(),{hrv:$('#m-hrv').value.replace(',','.'),rhr:$('#m-rhr').value.replace(',','.'),sueno:$('#m-sueno').value.replace(',','.'),peso:$('#m-peso').value.replace(',','.')});if(+$('#m-peso').value.replace(',','.'))db.settings.peso=+$('#m-peso').value.replace(',','.');save();toast(n?'Guardado':'Escribe algún valor');if(n)render()}
+  else if(a==='rot-dia'){const R=db.settings.rotacion,d=+b.dataset.d;R.dias=R.dias.includes(d)?R.dias.filter(x=>x!==d):[...R.dias,d];save();render()}
   else if(a==='rut-dia'){const r=db.rutinas[i],d=+b.dataset.d;r.dias=r.dias.includes(d)?r.dias.filter(x=>x!==d):[...r.dias,d];save();render()}
   else if(a==='rut-n'){const e=db.rutinas[i].ej[+b.dataset.k];e[1]=clamp(e[1]+ +b.dataset.v,1,10);save();render()}
   else if(a==='rut-rm'){db.rutinas[i].ej.splice(+b.dataset.k,1);save();render()}
@@ -576,6 +598,8 @@ document.addEventListener('change',async ev=>{
   else if(t.id==='s-peso'){db.settings.peso=parseFloat(t.value.replace(',','.'))||0;save()}
   else if(t.id==='s-edad'){db.settings.edad=+t.value||0;save()}
   else if(t.id==='s-obj'){db.settings.objetivo=t.value;save()}
+  else if(t.id==='rot-on'){db.settings.rotacion.on=t.checked;save();render()}
+  else if(t.id==='rot-next'){db.settings.rotacion.next={id:t.value,ts:Date.now()};save();render()}
   else if(t.id==='s-son'){db.settings.sonido=t.checked;save()}
   else if(t.id==='xml'&&t.files[0]){const p=$('#xmlp');p.textContent='Leyendo…';try{const r=await importXML(t.files[0],x=>p.textContent=`Procesando ${Math.round(x*100)}% de ${fmtN(Math.round(t.files[0].size/1048576))} MB…`);toast(`Importados ${r.nd} días y ${r.nW} entrenos`);render()}catch(e){p.textContent='No se pudo leer el archivo: '+e.message}}
   else if(t.id==='imp'&&t.files[0]){try{const o=JSON.parse(await t.files[0].text());if(!o.sesiones||!o.ejercicios)throw 0;if(await ask('¿Reemplazar tus datos por esta copia?','Restaurar')){db=o;applyPresets();save();render();toast('Copia restaurada')}}catch(e){toast('Ese archivo no es una copia de Forja')}}
@@ -593,13 +617,20 @@ const PRESETS=[{id:'tiron-hb',reemplaza:'pull',
   rutina:{id:'empuje-hb',nombre:'Empuje · pecho, hombro y tríceps',resumen:'80–95 min · 28 series · 30 min de elíptica',
     ej:[['press-maq',4,90],['incl30',3,90],['pecdeck',3,60],['cruce',2,60],['militar-maq',3,90],['lat-manc',3,60],['lat-polea',2,60],['tri-cuerda',3,60,'40–45 lb (18–20 kg); la última vez 50 lb'],['tri-sobre',3,60,'20–30 lb (9–13,5 kg)'],['tri-uni',2,60,'15–20 lb (7–9 kg); la última vez 20 lb']],
     bloques:[{fase:'Calentamiento',t:'Elíptica',d:'10 min',min:10},{fase:'Calentamiento',t:'Movilidad de hombros, codos y muñecas',d:'5 min',min:5},{fase:'Calentamiento',t:'Rotaciones externas con banda',d:'2 × 15'},{fase:'Calentamiento',t:'Press de pecho con peso ligero',d:'2 × 15'},{fase:'Cardio final',t:'Elíptica ligera',d:'5 min',min:5},{fase:'Cardio final',t:'Elíptica moderada',d:'10 min',min:10},{fase:'Cardio final',t:'Elíptica ligera y recuperación',d:'5 min',min:5}],
-    notas:'Pecho: escápulas estables y pies apoyados.\nHombros: evita arquear en exceso la zona lumbar.\nTríceps: controla los codos durante todo el recorrido.\nFase negativa: 2–3 segundos.\nIntensidad: conserva 1–3 repeticiones en reserva (RPE 7–9).\nRespiración: exhala en el esfuerzo, inhala al volver.\nHombro: se prioriza el deltoides lateral; el anterior ya trabaja en los presses de pecho.\nVolumen alto: si entrenas empuje dos veces por semana, baja a 16–20 series por sesión.\nCiática: prioriza los ejercicios sentados con respaldo y no compenses la carga con la zona lumbar.'}}];
+    notas:'Pecho: escápulas estables y pies apoyados.\nHombros: evita arquear en exceso la zona lumbar.\nTríceps: controla los codos durante todo el recorrido.\nFase negativa: 2–3 segundos.\nIntensidad: conserva 1–3 repeticiones en reserva (RPE 7–9).\nRespiración: exhala en el esfuerzo, inhala al volver.\nHombro: se prioriza el deltoides lateral; el anterior ya trabaja en los presses de pecho.\nVolumen alto: si entrenas empuje dos veces por semana, baja a 16–20 series por sesión.\nCiática: prioriza los ejercicios sentados con respaldo y no compenses la carga con la zona lumbar.'}},{id:'pierna-hb',reemplaza:'legs',
+  ejercicios:[['prensa45','Prensa inclinada a 45°','Cuádriceps','c',5,10,12],['hack','Sentadilla Hack en máquina','Cuádriceps','c',5,10,12],['ext-pierna','Extensión de piernas en máquina','Cuádriceps','a',2.5,12,16],['fem-sent','Curl femoral sentado','Isquios','a',2.5,12,15],['hip-maq','Hip thrust en máquina','Glúteo','c',5,10,12],['fem-acost','Curl femoral acostado','Isquios','a',2.5,12,15],['aductor','Aductores en máquina (cerrar piernas)','Aductores','a',2.5,15,20],['abductor','Abductores en máquina (abrir piernas)','Abductores','a',2.5,15,20],['talon-prensa','Elevación de talones en prensa','Gemelos','a',5,15,20],['talon-sent','Elevación de talones sentado','Gemelos','a',2.5,15,20]],
+  rutina:{id:'pierna-hb',nombre:'Pierna · cuádriceps, femoral, glúteo y gemelo',resumen:'80–95 min · 29 series · 30 min de cardio',
+    ej:[['prensa45',4,120],['hack',3,120],['ext-pierna',3,75],['fem-sent',4,75],['hip-maq',3,90],['fem-acost',2,75],['aductor',2,60],['abductor',2,60],['talon-prensa',3,60],['talon-sent',3,60]],
+    primera:{prensa45:3,hack:2,'ext-pierna':2,'fem-sent':3,'hip-maq':2,'fem-acost':2,aductor:2,abductor:2,'talon-prensa':2,'talon-sent':2},
+    bloques:[{fase:'Calentamiento',t:'Elíptica',d:'10 min',min:10},{fase:'Calentamiento',t:'Movilidad de cadera, rodillas y tobillos',d:'5 min',min:5},{fase:'Calentamiento',t:'Sentadillas sin peso a banco',d:'2 × 12'},{fase:'Calentamiento',t:'Prensa con carga ligera',d:'2 × 15'},{fase:'Cardio final',t:'Bici estática o elíptica, resistencia baja: ligera',d:'5 min',min:5},{fase:'Cardio final',t:'Intensidad moderada',d:'10 min',min:10},{fase:'Cardio final',t:'Recuperación',d:'5 min',min:5}],
+    notas:'Ciática: suspende cualquier ejercicio que provoque dolor irradiado a la pierna, hormigueo o entumecimiento.\nPrensa: espalda y pelvis apoyadas; no bajes hasta que se despegue la cadera.\nSentadilla Hack: talones apoyados y rodillas alineadas con los pies.\nExtensiones: sostén la contracción un segundo.\nFemoral: controla el regreso durante 3 segundos.\nHip thrust: no hiperextiendas la espalda al subir la cadera.\nPantorrillas: recorrido completo y controlado.\nIntensidad: conserva 2–3 repeticiones en reserva (RPE 7–8).'},
+  rotacion:{on:true,dias:[1,2,3,5,6],activo:[4],orden:['empuje-hb','tiron-hb','pierna-hb']}}];
 function applyPresets(){
   db.presets=db.presets||[];
   PRESETS.forEach(p=>{if(db.presets.includes(p.id))return;
     p.ejercicios.forEach(([id,nombre,grupo,tipo,inc,min,max])=>{if(!db.ejercicios.some(e=>e.id===id))db.ejercicios.push({id,nombre,grupo,tipo,inc,min,max,corp:false})});
     const old=db.rutinas.find(r=>r.id===p.reemplaza),dias=old?old.dias:p.dias||[];if(old){old.dias=[];if(!/anterior/.test(old.nombre))old.nombre+=' (anterior)'}
-    db.rutinas=db.rutinas.filter(r=>r.id!==p.rutina.id);db.rutinas.push({...JSON.parse(JSON.stringify(p.rutina)),dias:[...dias]});db.presets.push(p.id)});
+    db.rutinas=db.rutinas.filter(r=>r.id!==p.rutina.id);db.rutinas.push({...JSON.parse(JSON.stringify(p.rutina)),dias:[...dias]});if(p.rotacion)db.settings.rotacion=JSON.parse(JSON.stringify(p.rotacion));db.presets.push(p.id)});
 }
 function start(d){
   try{db=JSON.parse(localStorage.getItem(K))}catch(e){}
