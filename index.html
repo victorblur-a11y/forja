@@ -372,7 +372,7 @@ function logger(s){
   h+=blqH('Calentamiento');
   s.items.forEach((it,i)=>{const e=ex(it.eid),sg=suggest(it.eid,s.id),b=best(it.eid,s.id);
     h+=`<div class="ex"><header><h3>${esc(e.nombre)}</h3><small>${esc(e.grupo)} · ${e.min===e.max?e.min:e.min+'–'+e.max} reps${it.rest?` · descanso ${it.rest} s`:''}${b?` · mejor e1RM ${fmtN(r1(b))} kg`:''}</small><button class="ghost mini" style="margin-inline-start:auto" data-act="rm-ex" data-i="${i}" aria-label="Quitar ejercicio">Quitar</button></header>
-    <p class="sug">${sg.txt}</p><div class="sethd"><span>#</span><span>${e.corp?'Lastre kg':'kg'}</span><span>reps</span><span>RPE</span><span></span></div>
+    <p class="sug">${sg.last||!it.ref?sg.txt:`Peso inicial orientativo: <b>${esc(it.ref)}</b>. Llegas con fatiga acumulada; ajusta según la máquina.`}</p><div class="sethd"><span>#</span><span>${e.corp?'Lastre kg':'kg'}</span><span>reps</span><span>RPE</span><span></span></div>
     ${it.sets.map((x,j)=>{const pr=x.done&&b&&e1(e,x)>b;return`<div class="set ${x.done?'done':''} ${pr?'pr':''}"><span class="n">${pr?'PR':j+1}</span><input inputmode="decimal" aria-label="Peso serie ${j+1}" data-s="${i},${j},kg" value="${esc(x.kg)}"><input inputmode="numeric" aria-label="Repeticiones serie ${j+1}" data-s="${i},${j},reps" value="${esc(x.reps)}"><select aria-label="RPE serie ${j+1}" data-s="${i},${j},rpe"><option value="">–</option>${[6,6.5,7,7.5,8,8.5,9,9.5,10].map(v=>`<option ${+x.rpe===v?'selected':''}>${v}</option>`).join('')}</select><button class="ok" data-act="done" data-i="${i}" data-j="${j}" aria-label="Serie hecha" aria-pressed="${!!x.done}">✓</button></div>`}).join('')}
     <div class="row" style="margin-top:8px"><button class="ghost mini" data-act="add-set" data-i="${i}">+ Serie</button>${it.sets.length>1?`<button class="ghost mini" data-act="rm-set" data-i="${i}">− Serie</button>`:''}</div></div>`});
   h+=blqH('Cardio final');
@@ -493,7 +493,7 @@ function render(){
 function startSession(rid,fecha){
   const r=db.rutinas.find(x=>x.id===rid);const s={id:uid(),fecha:fecha||today(),rutina:rid||null,inicio:Date.now(),items:[]};
   db.sesiones.push(s);db.activa=s.id;
-  (r?r.ej:[]).forEach(([eid,n,rs])=>{const it=newItem(eid,n,s.id);if(rs)it.rest=rs;s.items.push(it)});
+  (r?r.ej:[]).forEach(([eid,n,rs,ref])=>{const it=newItem(eid,n,s.id);if(rs)it.rest=rs;if(ref)it.ref=ref;s.items.push(it)});
   if(r&&r.bloques)s.bloques=r.bloques.map(b=>({...b,done:false}));
   save();location.hash='hoy';render();
 }
@@ -570,7 +570,7 @@ document.addEventListener('change',async ev=>{
   else if(t.id==='addex'&&t.value){s.items.push(newItem(t.value,3,s.id));save();render()}
   else if(t.id==='selex'){selEx=t.value;render()}
   else if(t.dataset.actChange==='rut-add'&&t.value){db.rutinas[+t.dataset.i].ej.push([t.value,3]);save();render()}
-  else if(t.dataset.rr){const[ri,k]=t.dataset.rr.split(',').map(Number);const v=parseInt(t.value)||0;const e=db.rutinas[ri].ej[k];if(v)e[2]=v;else e.length=2;save()}
+  else if(t.dataset.rr){const[ri,k]=t.dataset.rr.split(',').map(Number);const v=parseInt(t.value)||0;db.rutinas[ri].ej[k][2]=v;save()}
   else if(t.dataset.rn!=null){db.rutinas[+t.dataset.rn].notas=t.value;save()}
   else if(t.dataset.r!=null&&t.dataset.f==='nombre'){db.rutinas[+t.dataset.r].nombre=t.value.trim()||'Rutina';save()}
   else if(t.id==='s-peso'){db.settings.peso=parseFloat(t.value.replace(',','.'))||0;save()}
@@ -583,17 +583,22 @@ document.addEventListener('change',async ev=>{
 addEventListener('hashchange',render);
 
 /* ---------- arranque ---------- */
-const PRESETS=[{id:'tiron-hb',
+const PRESETS=[{id:'tiron-hb',reemplaza:'pull',
   ejercicios:[['jalon-amp','Jalón al pecho agarre amplio','Espalda','c',2.5,10,12],['remo-polea','Remo sentado en polea agarre neutro','Espalda','c',2.5,10,12],['remo-maq','Remo en máquina con pecho apoyado','Espalda','c',2.5,10,12],['pullover','Pullover en polea alta con cuerda','Espalda','a',2.5,12,15],['facepull','Face pull con cuerda','Hombro','a',2.5,12,15],['curl-z','Curl con barra Z','Bíceps','a',2.5,10,12],['curl-incl','Curl inclinado con mancuernas','Bíceps','a',1,10,12],['martillo','Curl martillo alternado','Bíceps','a',1,12,12],['predicador','Curl predicador en máquina','Bíceps','a',2.5,12,15]],
   rutina:{id:'tiron-hb',nombre:'Tirón · espalda y bíceps',resumen:'75–90 min · 29 series · 30 min de elíptica',
     ej:[['jalon-amp',4,90],['remo-polea',4,90],['remo-maq',3,90],['pullover',3,60],['facepull',3,60],['curl-z',4,75],['curl-incl',3,60],['martillo',3,60],['predicador',2,60]],
     bloques:[{fase:'Calentamiento',t:'Elíptica',d:'10 min',min:10},{fase:'Calentamiento',t:'Movilidad de hombros y escápulas',d:'5 min',min:5},{fase:'Calentamiento',t:'Jalón al pecho con peso ligero',d:'2 × 15'},{fase:'Cardio final',t:'Elíptica a intensidad moderada y constante',d:'15 min',min:15},{fase:'Cardio final',t:'Elíptica bajando la intensidad poco a poco',d:'últimos 5 min',min:5}],
-    notas:'Espalda: dirige el movimiento con los codos y evita balancear el torso.\nBíceps: codos estables, sin impulsarte con la cadera.\nFase negativa: controla el descenso 2–3 segundos.\nIntensidad: termina cada serie con 1–3 repeticiones en reserva (RPE 7–9).\nCarga: sube el peso cuando completes todas las repeticiones con buena técnica.\nCiática: prioriza los remos con pecho apoyado; evita de momento el peso muerto pesado y el remo inclinado libre si notas molestias lumbares.'}}];
+    notas:'Espalda: dirige el movimiento con los codos y evita balancear el torso.\nBíceps: codos estables, sin impulsarte con la cadera.\nFase negativa: controla el descenso 2–3 segundos.\nIntensidad: termina cada serie con 1–3 repeticiones en reserva (RPE 7–9).\nCarga: sube el peso cuando completes todas las repeticiones con buena técnica.\nCiática: prioriza los remos con pecho apoyado; evita de momento el peso muerto pesado y el remo inclinado libre si notas molestias lumbares.'}},{id:'empuje-hb',reemplaza:'push',
+  ejercicios:[['press-maq','Press de pecho horizontal en máquina','Pecho','c',2.5,10,12],['incl30','Press inclinado con mancuernas a 30°','Pecho','c',2,10,12],['pecdeck','Aperturas en máquina (Pec Deck)','Pecho','a',2.5,12,15],['cruce','Cruce de poleas altas hacia abajo','Pecho','a',2.5,12,15],['militar-maq','Press militar sentado en máquina','Hombro','c',2.5,10,12],['lat-manc','Elevaciones laterales con mancuernas','Hombro','a',1,12,16],['lat-polea','Elevaciones laterales unilaterales en polea','Hombro','a',1,12,15],['tri-cuerda','Extensión de tríceps con cuerda','Tríceps','a',2.5,12,16],['tri-sobre','Extensión sobre la cabeza con cuerda','Tríceps','a',2.5,12,15],['tri-uni','Extensión unilateral en polea','Tríceps','a',1,12,15]],
+  rutina:{id:'empuje-hb',nombre:'Empuje · pecho, hombro y tríceps',resumen:'80–95 min · 28 series · 30 min de elíptica',
+    ej:[['press-maq',4,90],['incl30',3,90],['pecdeck',3,60],['cruce',2,60],['militar-maq',3,90],['lat-manc',3,60],['lat-polea',2,60],['tri-cuerda',3,60,'40–45 lb (18–20 kg); la última vez 50 lb'],['tri-sobre',3,60,'20–30 lb (9–13,5 kg)'],['tri-uni',2,60,'15–20 lb (7–9 kg); la última vez 20 lb']],
+    bloques:[{fase:'Calentamiento',t:'Elíptica',d:'10 min',min:10},{fase:'Calentamiento',t:'Movilidad de hombros, codos y muñecas',d:'5 min',min:5},{fase:'Calentamiento',t:'Rotaciones externas con banda',d:'2 × 15'},{fase:'Calentamiento',t:'Press de pecho con peso ligero',d:'2 × 15'},{fase:'Cardio final',t:'Elíptica ligera',d:'5 min',min:5},{fase:'Cardio final',t:'Elíptica moderada',d:'10 min',min:10},{fase:'Cardio final',t:'Elíptica ligera y recuperación',d:'5 min',min:5}],
+    notas:'Pecho: escápulas estables y pies apoyados.\nHombros: evita arquear en exceso la zona lumbar.\nTríceps: controla los codos durante todo el recorrido.\nFase negativa: 2–3 segundos.\nIntensidad: conserva 1–3 repeticiones en reserva (RPE 7–9).\nRespiración: exhala en el esfuerzo, inhala al volver.\nHombro: se prioriza el deltoides lateral; el anterior ya trabaja en los presses de pecho.\nVolumen alto: si entrenas empuje dos veces por semana, baja a 16–20 series por sesión.\nCiática: prioriza los ejercicios sentados con respaldo y no compenses la carga con la zona lumbar.'}}];
 function applyPresets(){
   db.presets=db.presets||[];
   PRESETS.forEach(p=>{if(db.presets.includes(p.id))return;
     p.ejercicios.forEach(([id,nombre,grupo,tipo,inc,min,max])=>{if(!db.ejercicios.some(e=>e.id===id))db.ejercicios.push({id,nombre,grupo,tipo,inc,min,max,corp:false})});
-    const old=db.rutinas.find(r=>r.id==='pull'),dias=old?old.dias:[2,5];if(old){old.dias=[];if(!/anterior/.test(old.nombre))old.nombre+=' (anterior)'}
+    const old=db.rutinas.find(r=>r.id===p.reemplaza),dias=old?old.dias:p.dias||[];if(old){old.dias=[];if(!/anterior/.test(old.nombre))old.nombre+=' (anterior)'}
     db.rutinas=db.rutinas.filter(r=>r.id!==p.rutina.id);db.rutinas.push({...JSON.parse(JSON.stringify(p.rutina)),dias:[...dias]});db.presets.push(p.id)});
 }
 function start(d){
