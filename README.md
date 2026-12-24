@@ -1,6 +1,20 @@
-# Forja: PWA de entrenos
+# Forja · entrenos
 
-Abre `index.html` desde cualquier hosting HTTPS estático (GitHub Pages, Netlify, Cloudflare Pages).
-En el iPhone: Safari → Compartir → Añadir a pantalla de inicio. Funciona sin conexión (service worker) y guarda los datos en el dispositivo.
+App web gratuita para registrar entrenamientos de fuerza: rutinas Empuje / Tirón / Pierna y Columna y core con rotación semanal, descansos calculados, progresión de cargas, mesociclos con descarga, superseries, recuperación por músculo, métricas, hitos y datos de Apple Salud.
 
-Apple Salud: importa `export.xml` desde la pestaña Salud, o crea el Atajo que se explica allí y que abre `https://TU-URL/?hk=<json>` cada mañana o al terminar un entreno del Watch.
+## Instalar (copia local en tu teléfono)
+
+Abre **https://victorblur-a11y.github.io/forja/**
+
+- **iPhone:** en Safari, botón Compartir → *Añadir a pantalla de inicio*.
+- **Android:** en Chrome, menú ⋮ → *Instalar aplicación*.
+
+Funciona sin conexión. No hay cuentas ni servidores: los datos de cada persona se guardan solo en su dispositivo. Haz copias de seguridad desde *Ajustes → Guardar copia* (en iPhone, *Guardar en Archivos → iCloud Drive*).
+
+## Descargar la app
+
+[Descargar ZIP](https://github.com/victorblur-a11y/forja/archive/refs/heads/main.zip). Contiene la app completa (`index.html`, `sw.js`, `manifest.webmanifest` e iconos) para alojarla en cualquier hosting estático con HTTPS.
+
+## Aviso
+
+Las rutinas incluyen precauciones para la espalda baja, pero no sustituyen el consejo de un profesional sanitario. Si tienes una lesión, revísalas con tu fisioterapeuta.
