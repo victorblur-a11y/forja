@@ -348,6 +348,90 @@ async function importXML(file,prog){
   save();return{nd,nW};
 }
 
+
+/* ---------- nutrición ---------- */
+const NU=()=>db.nutri||(db.nutri={on:false,sexo:'h',altura:'',meta:'',ritmo:.5,cintura:'',ok:false});
+function pesoActual(){const D=db.salud.dias,t=today(),v=[];for(let i=0;i<7;i++){const d=D[addD(t,-i)];if(d&&+d.peso)v.push(+d.peso)}return v.length?r1(v.reduce((a,b)=>a+b)/v.length):+db.settings.peso||0}
+const bmrF=(w,h,a,sx)=>10*w+6.25*h-5*a+(sx==='m'?-161:5);
+function ejercicioDia(w){const t=today(),desde=addD(t,-28),por={};
+  const add=(f,k)=>{por[f]=(por[f]||0)+k};
+  const MET={Caminata:3.5,Carrera:9,Ciclismo:7,Elíptica:5,Natación:7,Fuerza:5,HIIT:8,Yoga:2.5};
+  const conFuerza=new Set();
+  db.salud.entrenos.filter(x=>x.fecha>desde&&x.fecha<=t).forEach(x=>{const k=+x.kcal>0?+x.kcal:(MET[x.tipo]||4)*w*(+x.min||0)/60;add(x.fecha,k);if(x.tipo==='Fuerza'&&+x.kcal>0)conFuerza.add(x.fecha)});
+  sortS().filter(x=>x.fin&&x.fecha>desde&&x.fecha<=t&&!conFuerza.has(x.fecha)).forEach(x=>{const min=clamp((x.fin-(x.inicio||x.fin))/6e4,0,120),sets=x.items.flatMap(i=>i.sets).filter(z=>z.done),rp=sets.map(z=>+z.rpe).filter(Boolean),avg=rp.length?rp.reduce((a,b)=>a+b)/rp.length:7.5;
+    const met=db.rutinas.find(r=>r.id===x.rutina)?.fases?2.8:avg>=8.5?6:avg>=7?5:3.5;add(x.fecha,met*w*min/60)});
+  return Object.values(por).reduce((a,b)=>a+b,0)/28}
+function pasosMedia(){const D=db.salud.dias,t=today(),v=[];for(let i=1;i<=14;i++){const d=D[addD(t,-i)];if(d&&+d.pasos)v.push(+d.pasos)}return v.length?Math.round(v.reduce((a,b)=>a+b)/v.length):null}
+function gasto(w){const N=NU(),a=+db.settings.edad||30,b=bmrF(w,+N.altura,a,N.sexo),ps=pasosMedia(),pasos=ps??7000;
+  const act=b*.2+Math.max(0,pasos-4000)*.0005*w,ej=ejercicioDia(w);return{b,act,ej,ps,total:b+act+ej}}
+function regresion(){const N=NU(),D=db.salud.dias,t=today(),pts=[];for(let i=27;i>=0;i--){const f=addD(t,-i),d=D[f];if(d&&+d.peso&&(!N.inicio||f>=N.inicio))pts.push([-i,+d.peso])}
+  if(pts.length<6||pts[pts.length-1][0]-pts[0][0]<14)return null;const n=pts.length,mx=pts.reduce((a,p)=>a+p[0],0)/n,my=pts.reduce((a,p)=>a+p[1],0)/n;
+  const sl=pts.reduce((a,p)=>a+(p[0]-mx)*(p[1]-my),0)/pts.reduce((a,p)=>a+(p[0]-mx)**2,0);return{kgSem:sl*7,n}}
+function nutriPlan(){const N=NU(),w=pesoActual(),h=+N.altura,meta=+N.meta;if(!h||!w)return null;
+  const g=gasto(w),piso=Math.max(g.b,N.sexo==='m'?1200:1500),reg=regresion();
+  let tdee=g.total,cal=null;
+  if(reg&&N.intake){const impl=N.intake-reg.kgSem*7700/7;tdee=clamp((g.total+impl)/2,g.total-400,g.total+400);cal={reg,impl}}
+  const baja=meta&&meta<w-0.2,sube=meta&&meta>w+0.2;
+  let def=baja?Math.min(750,N.ritmo/100*w*7700/7):0,kcal=tdee-def+(sube?250:0),limit=false;if(kcal<piso){kcal=piso;limit=true}
+  kcal=Math.round(kcal/10)*10;def=Math.round(tdee-kcal);
+  const bmi=w/(h/100)**2,pw=bmi>=30&&meta?meta:w,prot=[Math.round(pw*1.6),Math.round(pw*2.2)];
+  const sim=(adapt)=>{let x=w,wk=0,pts=[[0,w]];const a=+db.settings.edad||30,ratio=tdee/g.total;
+    while(x>meta&&wk<156){wk++;if(wk%11===0){pts.push([wk,x]);continue}
+      const gg=bmrF(x,h,a,N.sexo),tot=(gg*1.2+Math.max(0,(g.ps??7000)-4000)*.0005*x+ejercicioDia(x))*ratio;
+      const intake=adapt?Math.max(piso,tot-Math.min(750,N.ritmo/100*x*7700/7)):kcal;
+      const t2=adapt?tot:tot*.97;x-=Math.max(0,(t2-intake))*7/7700;pts.push([wk,x])}
+    return{wk:x<=meta?wk:null,pts}};
+  const proj=baja?{rap:sim(true),len:sim(false)}:null;
+  return{w,h,meta,g,tdee:Math.round(tdee),kcal,def,limit,piso:Math.round(piso),prot,bmi,baja,sube,proj,cal,
+    sano:[r1(18.5*(h/100)**2),r1(24.9*(h/100)**2)],ic:+N.cintura?+N.cintura/h:null}}
+function projSvg(P){const W=600,H=200,L=40,R=12,T=14,B=26,a=P.proj.rap.pts,b=P.proj.len.pts,mxW=Math.max(a.at(-1)[0],b.at(-1)[0],4);
+  const real=[];const N=NU(),D=db.salud.dias;if(N.inicio){let f=N.inicio;const t=today();while(f<=t){if(D[f]&&+D[f].peso)real.push([(pd(f)-pd(N.inicio))/6048e5,+D[f].peso]);f=addD(f,1)}}
+  const off=N.inicio?(pd(today())-pd(N.inicio))/6048e5:0;
+  const vs=[...a,...b].map(p=>p[1]).concat(real.map(p=>p[1]),[P.meta]);const mn=Math.min(...vs)-.5,mx=Math.max(...vs)+.5,x0=-Math.min(off,8);
+  const X=v=>L+(v-x0)/(mxW-x0)*(W-L-R),Y=v=>T+(1-(v-mn)/(mx-mn))*(H-T-B);
+  let s='';for(let k=0;k<=3;k++){const v=mn+(mx-mn)*k/3;s+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end">${fmtN(r1(v))}</text>`}
+  s+=`<line x1="${L}" x2="${W-R}" y1="${Y(P.meta)}" y2="${Y(P.meta)}" stroke="var(--ok)" stroke-dasharray="5 4"/><text x="${W-R}" y="${Y(P.meta)-5}" text-anchor="end" fill="var(--ok)">meta ${fmtN(P.meta)} kg</text>`;
+  const ln=(pts,c,d)=>`<polyline fill="none" stroke="${c}" stroke-width="2.5" ${d?'stroke-dasharray="6 5"':''} points="${pts.map(p=>X(p[0])+','+Y(p[1])).join(' ')}"/>`;
+  s+=ln(b,'var(--mut)',1)+ln(a,'var(--acct)');real.filter(p=>p[0]-off>=x0).forEach(p=>s+=`<circle cx="${X(p[0]-off)}" cy="${Y(p[1])}" r="3" fill="var(--blue)"/>`);
+  for(let k=0;k<=mxW;k+=Math.max(1,Math.ceil(mxW/6)))s+=`<text x="${X(k)}" y="${H-6}" text-anchor="middle">${k?'+'+k+' sem':'hoy'}</text>`;
+  return`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">${s}</svg>`}
+const fechaSem=n=>{const d=pd(addD(today(),n*7));return d.toLocaleDateString('es-ES',{day:'numeric',month:'long',year:d.getFullYear()!==new Date().getFullYear()?'numeric':undefined})};
+function nutriHtml(){const N=NU(),S=db.settings,w=pesoActual();
+  if(!N.on||N.edit){const h=+N.altura,sug=h?r1(Math.min(w,24.9*(h/100)**2)):'';
+    return`<div class="card"><p>Calcula cuántas calorías te tocan al día según tu edad, peso, pasos y entrenos, y en cuánto tiempo llegarías a tu peso objetivo a un ritmo que conserve tu músculo.</p>
+    <div class="grid"><label>Sexo (para la fórmula)<select id="n-sexo"><option value="h" ${N.sexo==='h'?'selected':''}>Hombre</option><option value="m" ${N.sexo==='m'?'selected':''}>Mujer</option></select></label>
+    <label>Estatura (cm)<input id="n-alt" inputmode="numeric" value="${esc(N.altura)}" placeholder="Ej. 175"></label>
+    <label>Peso actual (kg)<input id="n-peso" inputmode="decimal" value="${esc(w||'')}"></label><label>Edad<input id="n-edad" inputmode="numeric" value="${esc(S.edad)}"></label>
+    <label>Peso objetivo (kg)<input id="n-meta" inputmode="decimal" value="${esc(N.meta||'')}" placeholder="${sug?'Sugerido '+sug:'Ej. 75'}"></label>
+    <label>Ritmo<select id="n-ritmo">${[[.5,'Suave · 0,5 % del peso por semana'],[.75,'Moderado · 0,75 % por semana'],[1,'Rápido · 1 % por semana']].map(([v,t])=>`<option value="${v}" ${+N.ritmo===v?'selected':''}>${t}</option>`).join('')}</select></label>
+    <label>Cintura (cm, opcional)<input id="n-cin" inputmode="decimal" value="${esc(N.cintura||'')}" placeholder="A la altura del ombligo"></label></div>
+    <label style="display:flex;gap:10px;align-items:flex-start;color:var(--ink);margin-top:10px;font-size:14px"><input type="checkbox" id="n-ok" ${N.ok?'checked':''} style="width:24px;min-height:24px;margin:0;flex:none">Soy mayor de 18 años, no estoy embarazada ni en lactancia y no tengo antecedentes de trastornos alimentarios. Si tomo medicación para la diabetes o la presión, consultaré antes con mi médico.</label>
+    <div class="row" style="margin-top:10px"><button class="pri" data-act="n-save">Calcular mi plan</button>${N.on?`<button class="ghost" data-act="n-cancel">Cancelar</button>`:''}</div></div>`}
+  const P=nutriPlan();if(!P)return`<div class="banner">Faltan datos. <button class="ghost mini" data-act="n-edit">Completar</button></div>`;
+  const pct=v=>Math.round(v/P.g.total*100);
+  let h=`<div class="kpis"><div class="kpi"><div class="num">${fmtN(P.kcal)}</div><small>kcal al día, tu objetivo</small></div><div class="kpi"><div class="num">${P.prot[0]}–${P.prot[1]}</div><small>g de proteína al día</small></div><div class="kpi"><div class="num">${fmtN(P.tdee)}</div><small>kcal de mantenimiento</small></div><div class="kpi"><div class="num">${P.def>0?'−'+fmtN(P.def):P.sube?'+250':'0'}</div><small>${P.def>0?'kcal de déficit diario':'kcal de ajuste'}</small></div></div>`;
+  if(P.limit)h+=`<div class="banner">Tu objetivo quedó en el mínimo seguro (${fmtN(P.piso)} kcal, no menos que tu metabolismo basal). Para bajar más rápido suma pasos o actividad, no comas menos.</div>`;
+  h+=`<div class="card"><h3>De dónde sale tu gasto</h3><small>Promedio diario de las últimas semanas</small>
+    <div class="list" style="margin-top:8px"><div><span style="flex:1">Metabolismo basal (Mifflin-St Jeor)</span><b>${fmtN(Math.round(P.g.b))} kcal</b></div>
+    <div><span style="flex:1">Vida diaria y pasos${P.g.ps?` (media ${fmtN(P.g.ps)} pasos)`:' (sin datos de pasos: supongo 7 000)'}</span><b>${fmtN(Math.round(P.g.act))} kcal</b></div>
+    <div><span style="flex:1">Entrenos (pesas, caminatas y Apple Watch)</span><b>${fmtN(Math.round(P.g.ej))} kcal</b></div></div>
+    <div style="display:flex;height:12px;border-radius:6px;overflow:hidden;margin-top:10px"><span style="width:${pct(P.g.b)}%;background:var(--mut)"></span><span style="width:${pct(P.g.act)}%;background:var(--blue)"></span><span style="width:${pct(P.g.ej)}%;background:var(--acc)"></span></div>
+    ${P.cal?`<p style="font-size:14px;margin-top:10px">Recalibrado con tu báscula: bajas ${fmtN(r1(-P.cal.reg.kgSem))} kg/semana comiendo ~${fmtN(N.intake)} kcal, así que tu gasto real ronda ${fmtN(Math.round(P.cal.impl))} kcal. Mantenimiento ajustado a ${fmtN(P.tdee)}.</p>`:''}</div>`;
+  if(P.baja){const A=P.proj.rap.wk,Bw=P.proj.len.wk;
+    h+=`<div class="card"><h3>¿Cuándo llegarías a ${fmtN(P.meta)} kg?</h3>
+    <p style="font-size:20px;font-weight:700;margin:6px 0">${A?`Entre el ${fechaSem(A)} y el ${Bw?fechaSem(Bw):'más tarde'}`:'Más de 3 años al ritmo actual'}</p>
+    <small>${A?`${A}${Bw&&Bw!==A?'–'+Bw:''} semanas, incluyendo una semana de mantenimiento cada 10. `:''}Te faltan ${fmtN(r1(P.w-P.meta))} kg. Línea verde: si ajustas tu objetivo cada semana (la app lo hace sola). Gris: si comes siempre ${fmtN(P.kcal)} kcal, porque al bajar de peso gastas menos.</small>
+    ${projSvg(P)}
+    ${(()=>{const r=regresion();return r?`<p style="font-size:14px">Tu tendencia real (puntos azules): ${r.kgSem<0?'bajas':'subes'} ${fmtN(Math.abs(r1(r.kgSem)))} kg/semana; el plan espera ~${fmtN(r1(P.w*N.ritmo/100))}. ${r.kgSem>-0.1?'Si no bajas en 3 semanas, revisa porciones o suma pasos.':r.kgSem<-P.w*.011?'Vas más rápido de lo planeado: come un poco más para no perder músculo.':'Vas bien.'}</p>`:`<p class="mut" style="font-size:14px">Pésate 3–4 mañanas por semana (en ayunas, tras ir al baño). Con 2 semanas de datos la app compara tu tendencia real con la proyección.</p>`})()}
+    <label style="font-size:14px">¿Cuántas kcal comes en promedio? (opcional, mejora la recalibración)<input id="n-intake" inputmode="numeric" value="${esc(N.intake||'')}" placeholder="Si sigues tu objetivo, déjalo vacío"></label></div>`}
+  else h+=`<div class="card"><h3>${P.sube?'Tu meta está por encima de tu peso':'Estás en tu peso objetivo'}</h3><p>${P.sube?'Come unas 250 kcal sobre tu mantenimiento y mantén la progresión de cargas para ganar sobre todo músculo (≈0,25 % del peso por semana).':'Come en mantenimiento y sigue entrenando fuerza para conservar el músculo.'}</p></div>`;
+  h+=`<div class="card"><h3>Referencias de salud</h3><div class="list"><div><span style="flex:1">IMC</span><b>${fmtN(r1(P.bmi))}</b></div><div><span style="flex:1">Rango de IMC saludable para ${P.h} cm</span><b>${fmtN(P.sano[0])}–${fmtN(P.sano[1])} kg</b></div>
+    <div><span style="flex:1">Cintura / estatura</span><b>${P.ic?fmtN(Math.round(P.ic*100)/100)+(P.ic<.5?' · bien':' · meta < 0,5'):'—'}</b></div></div>
+    <p class="mut" style="font-size:14px;margin-top:8px">Si entrenas fuerza, el IMC puede salir alto por el músculo. La cintura por debajo de la mitad de tu estatura se relaciona mejor con la salud. Mídela cada 2–4 semanas.</p>
+    <div class="row"><button class="ghost mini" data-act="n-edit">Editar datos y meta</button><button class="ghost mini danger" data-act="n-off">Desactivar</button></div>
+    <p class="mut" style="font-size:13px">Estimaciones orientativas; no sustituyen a un nutriólogo o médico.</p></div>`;
+  return h}
+
 /* ---------- UI helpers ---------- */
 function toast(m,ms=2600){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),ms)}
 function modal(html){$('#mbox').innerHTML=html;$('#modal').classList.add('on');const f=$('#mbox').querySelector('input,button');f&&f.focus()}
@@ -395,6 +479,7 @@ V.hoy=()=>{
   h+=`<div class="grid">${[...plan,...(plan.length?[]:otras)].map(r=>`<div class="card"><h3>${esc(r.nombre)}</h3><p class="mut" style="font-size:14px">${r.fases?colDesc(r):r.ej.map(([e,n])=>`${esc(ex(e).nombre)} ${n}×`).join(' · ')}</p>${r.resumen?`<p style="font-size:14px">${esc(r.resumen)}</p>`:''}${r.primera&&!db.sesiones.some(x=>x.fin&&x.rutina===r.id)?`<p style="font-size:14px;color:var(--acct)">Primera sesión: volumen reducido para valorar tu recuperación.</p>`:''}${(()=>{const rc=recoFor(r),pf=r.ej.filter(([e])=>painFlag(e)).map(([e])=>ex(e).nombre);return(rc?`<p style="font-size:14px;color:${rc.adj<0?'var(--bad)':rc.avg>=75?'var(--ok)':'var(--warn)'}">${esc(rc.txt)}</p>`:'')+(pf.length?`<p style="font-size:14px" class="down">Molestias recientes en: ${esc(pf.join(', '))}. Podrás cambiarlos en la sesión.</p>`:'')+(rc&&rc.adj<0?`<div class="row" style="margin-top:8px"><button class="pri" data-act="start" data-r="${r.id}" data-adj="-1" style="flex:2">Empezar con −1 serie</button><button class="ghost" data-act="start" data-r="${r.id}" style="flex:1">Plan completo</button></div>`:`<button class="pri" data-act="start" data-r="${r.id}" style="width:100%;margin-top:8px">Empezar ${esc(r.nombre)}</button>`)})()}</div>`).join('')}</div>`;
   if(plan.length&&otras.length)h+=`<div class="row" style="margin-top:4px">${otras.map(r=>`<button class="ghost mini" data-act="start" data-r="${r.id}">${esc(r.nombre)}</button>`).join('')}<button class="ghost mini" data-act="start" data-r="">Sesión libre</button></div>`;
   else h+=`<div class="row"><button class="ghost mini" data-act="start" data-r="">Sesión libre</button></div>`;
+  if(NU().on&&!NU().edit){const P=nutriPlan();if(P)h+=`<a href="#salud" class="card" style="display:flex;gap:14px;align-items:center;text-decoration:none;color:var(--ink);margin-top:14px"><div class="num" style="font-size:36px">${fmtN(P.kcal)}</div><div style="flex:1"><b>kcal hoy · ${P.prot[0]}–${P.prot[1]} g proteína</b><br><small class="mut">${P.baja&&P.proj.rap.wk?`Meta ${fmtN(P.meta)} kg hacia el ${fechaSem(P.proj.rap.wk)}`:'Tu objetivo diario'}</small></div></a>`}
   if(db.columna){const M=colMeta(),c=caminatasSemana();h+=`<h2>Caminatas</h2><div class="card"><div class="row"><div class="num" style="font-size:44px">${c}/${M.n}</div><div style="flex:1"><b>caminatas de ${M.min}+ min esta semana</b><br><small>Sube poco a poco hasta 5 × 30 min, la pauta que redujo las recaídas de dolor lumbar en el ensayo WalkBack</small></div></div><div class="prog"><span style="width:${Math.min(100,c/M.n*100)}%"></span></div><button class="ghost" data-act="walk-reg" style="margin-top:8px">Registrar caminata</button></div>`}
   {const R=recuperacion(),gs=GRUPOS.filter(g=>R[g]<100);h+=`<h2>Recuperación muscular</h2><div class="card"><small>Estimada con las series de los últimos días: 72 h para músculos grandes, 48 h para pequeños, más si marcas agujetas fuertes</small>${gs.length?`<div class="bars" style="margin-top:10px">${GRUPOS.map(g=>`<div class="br"><span>${g}</span><span class="t"><span class="f" style="width:${R[g]}%;background:${recCol(R[g])}"></span></span><span class="v">${R[g]}%</span></div>`).join('')}</div>`:'<p>Todo al 100%: no has entrenado en los últimos días.</p>'}</div>`}
   const last=st.S.slice(-4).reverse();
@@ -555,7 +640,7 @@ V.salud=()=>{
   const base=k=>{const v=days.map(d=>+d[k]).filter(Boolean);if(!v.length)return null;const m=v.reduce((a,b)=>a+b)/v.length,sd=Math.sqrt(v.reduce((a,b)=>a+(b-m)**2,0)/v.length);return[m-sd*.5,m+sd*.5]};
   const W=[...db.salud.entrenos].sort((a,b)=>a.fecha<b.fecha?1:-1),wk7=W.filter(w=>w.fecha>addD(t,-7));
   const lastP=days.filter(d=>d.peso),pz=lastP.length>1?r1(lastP[lastP.length-1].peso-lastP[0].peso):null;
-  let h=`<h2 style="margin-top:20px">Salud y Apple Watch</h2>`;
+  let h=`<h2 style="margin-top:20px">Nutrición y peso objetivo</h2>${nutriHtml()}<h2>Salud y Apple Watch</h2>`;
   if(rd)h+=`<div class="card"><div class="row"><div class="num" style="font-size:56px;color:${rd.score>=75?'var(--ok)':rd.score>=45?'var(--warn)':'var(--bad)'}">${rd.score}</div><div style="flex:1"><h3 style="margin:0">${rd.lab}</h3><p>${rd.tip}</p></div></div><small>Índice 0–100: VFC y FC en reposo de hoy frente a tu media de 30 días, horas de sueño y carga de entreno de la última semana. Ajusta solo el descanso entre series y las sugerencias de carga.</small></div>`;
   else h+=`<div class="banner">Aún no hay datos de salud. Impórtalos abajo para activar el índice de preparación.</div>`;
   h+=`<div class="kpis"><div class="kpi"><div class="num">${wk7.length}</div><small>entrenos del Watch, 7 días</small></div><div class="kpi"><div class="num">${fmtN(wk7.reduce((a,w)=>a+(+w.kcal||0),0))}</div><small>kcal en entrenos, 7 días</small></div><div class="kpi"><div class="num">${lastP.length?fmtN(lastP[lastP.length-1].peso):'–'}</div><small>peso kg ${pz!=null?`<b class="${pz<=0?'up':'down'}">${pz>0?'+':''}${fmtN(pz)}</b> en 30 días`:''}</small></div><div class="kpi"><div class="num">${Math.round(208-.7*(+db.settings.edad||30))}</div><small>FC máx. estimada (Tanaka)</small></div></div>
@@ -711,6 +796,15 @@ document.addEventListener('click',async ev=>{
   else if(a==='swap'){close();swapModal(i)}
   else if(a==='swap-to'){doSwap(i,b.dataset.id,!!$('#sw-rut')?.checked)}
   else if(a==='backup')backup();
+  else if(a==='n-save'){const N=NU(),num=id=>parseFloat(($('#'+id).value||'').replace(',','.'));if(!$('#n-ok').checked){toast('Confirma la casilla de salud para continuar');return}
+    const ed=+$('#n-edad').value;if(ed&&ed<18){toast('El módulo es solo para mayores de 18 años');return}if(ed)db.settings.edad=ed;
+    const alt=num('n-alt'),pe=num('n-peso');if(!(alt>120&&alt<230)){toast('Revisa la estatura en cm');return}if(!(pe>30&&pe<300)){toast('Revisa tu peso');return}
+    if(Math.abs(pe-pesoActual())>0.05){mergeDay(today(),{peso:pe});db.settings.peso=pe}
+    const sug=r1(Math.min(pe,24.9*(alt/100)**2));Object.assign(N,{sexo:$('#n-sexo').value,altura:alt,meta:num('n-meta')||sug,ritmo:+$('#n-ritmo').value,cintura:num('n-cin')||'',ok:true,on:true,edit:false});
+    if(!N.inicio||N.inicioMeta!==N.meta){N.inicio=today();N.inicioMeta=N.meta}save();render()}
+  else if(a==='n-edit'){NU().edit=true;render()}
+  else if(a==='n-cancel'){NU().edit=false;render()}
+  else if(a==='n-off'){if(await ask('¿Desactivar el módulo de nutrición? Se guardan tus datos.','Desactivar')){NU().on=false;save();render()}}
   else if(a==='ob-ok'){const S=db.settings;S.unidad=$('#ob-uni').value;S.peso=parseFloat($('#ob-peso').value.replace(',','.'))||S.peso;S.edad=+$('#ob-edad').value||S.edad;S.objetivo=$('#ob-obj').value;save();close();render();toast('Listo. Tu primer entreno te espera en Hoy')}
   else if(a==='ob-demo'){db=seed();applyPresets();initMeso();save();close();render()}
   else if(a==='share-app'){try{await navigator.share({title:'Forja · entrenos',text:'App gratuita para registrar tus entrenos. Se instala desde Safari y tus datos se quedan en tu teléfono.',url:APPURL})}catch(e){if(e?.name!=='AbortError'){try{await navigator.clipboard.writeText(APPURL);toast('Enlace copiado')}catch(_){toast(APPURL)}}}}
@@ -762,6 +856,7 @@ document.addEventListener('change',async ev=>{
   else if(t.dataset.rr){const[ri,k]=t.dataset.rr.split(',').map(Number);const v=parseInt(t.value)||0;db.rutinas[ri].ej[k][2]=v;save()}
   else if(t.dataset.rn!=null){db.rutinas[+t.dataset.rn].notas=t.value;save()}
   else if(t.dataset.r!=null&&t.dataset.f==='nombre'){db.rutinas[+t.dataset.r].nombre=t.value.trim()||'Rutina';save()}
+  else if(t.id==='n-intake'){NU().intake=+t.value||'';save();render()}
   else if(t.id==='s-peso'){db.settings.peso=parseFloat(t.value.replace(',','.'))||0;save()}
   else if(t.id==='s-edad'){db.settings.edad=+t.value||0;save()}
   else if(t.id==='s-obj'){db.settings.objetivo=t.value;save()}
