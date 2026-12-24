@@ -576,7 +576,7 @@ document.addEventListener('click',async ev=>{
   else if(a==='done'){unlockAudio();const it=s.items[i],x=it.sets[+b.dataset.j],e=ex(it.eid);x.done=!x.done;
     if(x.done){x.ts=Date.now();if(x.kg===''||x.reps===''){x.done=false;toast('Pon peso y repeticiones');return}
       const pb=best(it.eid,s.id),nx=it.sets.find(y=>!y.done);if(pb&&e1(e,x)>pb)toast(`Nuevo récord en ${e.nombre}: ${fW(e1(e,x))} de 1RM estimado`);
-      it.sets.forEach(y=>{if(!y.done&&y.kg==='')y.kg=x.kg});
+      it.sets.forEach(y=>{if(y!==x&&!y.done&&!y.ed)y.kg=x.kg});
       const G=grupos(s.items),gi=G.g[i],mem=s.items.map((y,k)=>k).filter(k=>G.g[k]===gi),j=+b.dataset.j;
       if(mem.length>1){
         const order=[...mem.filter(k=>k>i),...mem.filter(k=>k<i)],pend=order.find(k=>{const y=s.items[k].sets[j];return y&&!y.done});
@@ -620,7 +620,7 @@ $('#modal').addEventListener('click',e=>{if(e.target.id==='modal')close()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
 document.addEventListener('change',async ev=>{
   const t=ev.target,s=db.sesiones.find(x=>x.id===db.activa);
-  if(t.dataset.s){const[i,j,f]=t.dataset.s.split(',');const v=t.value.replace(',','.');s.items[+i].sets[+j][f]=v===''?'':f==='kg'?toKg(+v):+v;save();const L=$('#lvol');if(L){L.textContent=fmtN(Math.round(W(volS(s))))}}
+  if(t.dataset.s){const[i,j,f]=t.dataset.s.split(',');const v=t.value.replace(',','.');const st=s.items[+i].sets[+j];st[f]=v===''?'':f==='kg'?toKg(+v):+v;if(f==='kg'&&!st.done)st.ed=true;save();const L=$('#lvol');if(L){L.textContent=fmtN(Math.round(W(volS(s))))}}
   else if(t.id==='addex'&&t.value){s.items.push(newItem(t.value,3,s.id));save();render()}
   else if(t.id==='selex'){selEx=t.value;render()}
   else if(t.dataset.actChange==='rut-add'&&t.value){db.rutinas[+t.dataset.i].ej.push([t.value,3]);save();render()}
