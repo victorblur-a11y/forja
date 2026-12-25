@@ -316,15 +316,39 @@ const TIPOS={TraditionalStrengthTraining:'Fuerza',FunctionalStrengthTraining:'Fu
 function mergeDay(f,o){if(!/^\d{4}-\d\d-\d\d$/.test(f))return 0;const d=db.salud.dias[f]||(db.salud.dias[f]={});let n=0;for(const[k,v]of Object.entries(o))if(v!=null&&v!==''&&isFinite(+v)){d[k]=+v;n++}return n}
 function addWorkout(w){if(!db.salud.entrenos.some(x=>x.fecha===w.fecha&&x.tipo===w.tipo&&Math.abs(x.min-w.min)<2))db.salud.entrenos.push(w)}
 const KEYS={fecha:'fecha',date:'fecha',fcreposo:'rhr',rhr:'rhr',restinghr:'rhr',restingheartrate:'rhr',vfc:'hrv',hrv:'hrv',sueno:'sueno','sueño':'sueno',sleep:'sueno',peso:'peso',weight:'peso',pasos:'pasos',steps:'pasos',energia:'energia','energía':'energia',kcal:'energia',activeenergy:'energia',vo2:'vo2',vo2max:'vo2'};
+function num(v,int){let t=(String(v).match(/-?\d[\d.,\s]*/)||[''])[0].replace(/\s+/g,'').replace(/[.,]$/,'');if(!t)return NaN;
+  const lc=t.lastIndexOf(','),ld=t.lastIndexOf('.');
+  if(lc>=0&&ld>=0){const dec=lc>ld?',':'.';t=t.split(dec==','?'.':',').join('').replace(dec,'.')}
+  else{const sep=lc>=0?',':ld>=0?'.':null;if(sep){const parts=t.split(sep);if(parts.length>2||(int&&parts[1].length===3))t=parts.join('');else t=parts.join('.')}}
+  return parseFloat(t)}
+function durMin(v){const t=String(v).trim();if(/^\d+:\d\d(:\d\d)?$/.test(t)){const p=t.split(':').map(Number);return Math.round(p.length===3?p[0]*60+p[1]+p[2]/60:p[0]+p[1]/60)}
+  let n=num(t);if(!isFinite(n))return 0;if(/\bs(eg)?\b|second/i.test(t)||n>300)n/=60;else if(/\bh\b|hora|hour/i.test(t))n*=60;return Math.round(n)}
+function tipoW(t){t=String(t||'');return/fuerza|strength|pesas/i.test(t)?'Fuerza':/camin|walk/i.test(t)?'Caminata':/carrer|run|correr/i.test(t)?'Carrera':/bici|cycl|ciclis/i.test(t)?'Ciclismo':/el[ií]p|ellip/i.test(t)?'Elíptica':/hiit|interval/i.test(t)?'HIIT':/nata|swim/i.test(t)?'Natación':/yoga/i.test(t)?'Yoga':t.trim()||'Entreno'}
+function parseSC(txt){txt=String(txt||'').trim();let o;
+  try{o=JSON.parse(txt)}catch(e){try{o=JSON.parse(txt.replace(/(\d),(\d)/g,'$1.$2'))}catch(e2){o=null}}
+  if(!o){o={};txt.split(/[\n;&]+|,(?!\d)/).forEach(p=>{const m=p.match(/^\s*([^:=]+)[:=]\s*(.*?)\s*$/);if(!m)return;let k=m[1].trim().toLowerCase(),v=m[2];
+    const g=k.match(/^(entreno|workout|ayer)[\s._-]+(.+)$/);if(g){const G=g[1]==='workout'?'entreno':g[1];(o[G]=o[G]||{})[g[2]]=v}else o[k]=v})}
+  return o}
 function importShortcut(txt){
-  let o;try{o=JSON.parse(txt)}catch(e){
-    o={};txt.split(/[\n;,&]+/).forEach(p=>{const m=p.match(/^\s*([^:=]+)[:=]\s*(.+?)\s*$/);if(m)o[m[1].trim()]=m[2].trim()})}
-  const arr=Array.isArray(o)?o:[o];let n=0;
-  arr.forEach(x=>{const r={};let f=today();for(const[k,v]of Object.entries(x||{})){const kk=KEYS[k.toLowerCase().replace(/[\s_-]/g,'')];if(kk==='fecha')f=String(v).slice(0,10);else if(kk)r[kk]=parseFloat(String(v).replace(',','.'))}
-    if(r.sueno>24)r.sueno=r1(r.sueno/60);n+=mergeDay(f,r);
-    const en=x?.entreno||x?.workout;if(en)addWorkout({fecha:f,tipo:en.tipo||en.type||'Entreno',min:+en.min||+en.duracion||0,kcal:+en.kcal||0,fcMed:+en.fcMed||+en.avgHR||0,fcMax:+en.fcMax||+en.maxHR||0,fuente:'Atajo'})});
-  save();return n;
+  const o=parseSC(txt);const arr=Array.isArray(o)?o:[o];let n=0,w=0,rec=0;
+  const toDay=(x,f)=>{const r={};for(const[k,v]of Object.entries(x||{})){if(v&&typeof v==='object')continue;const kk=KEYS[k.toLowerCase().replace(/[\s_-]/g,'')];if(kk&&kk!=='fecha'){rec++;const z=num(v,kk==='pasos'||kk==='energia');if(isFinite(z))r[kk]=z}}
+    if(r.sueno>600)r.sueno=r1(r.sueno/3600);else if(r.sueno>24)r.sueno=r1(r.sueno/60);if(r.peso&&/lb/i.test(String(x.peso||x.weight||'')))r.peso=r1(r.peso*.4536);
+    for(const k of['pasos','energia'])if(r[k]!=null)r[k]=Math.round(r[k]);return mergeDay(f,r)};
+  arr.forEach(x=>{if(!x||typeof x!=='object')return;let f=today();const fx=x.fecha||x.date;if(fx&&/^\d{4}-\d\d-\d\d/.test(String(fx)))f=String(fx).slice(0,10);
+    n+=toDay(x,f);if(x.ayer)n+=toDay(x.ayer,addD(f,-1));
+    const en=x.entreno||x.workout;if(en&&typeof en==='object'){rec++;const min=durMin(en.min??en.duracion??en.duración??en.duration??0);if(min>0){const before=db.salud.entrenos.length;
+      addWorkout({fecha:f,tipo:tipoW(en.tipo||en.type),min,kcal:Math.round(num(en.kcal??en.energia??en.energía??0,1))||0,fcMed:Math.round(num(en.fcMed??en.fcmed??en.avgHR??0))||0,fcMax:Math.round(num(en.fcMax??en.fcmax??en.maxHR??0))||0,fuente:'Apple Watch'});
+      if(db.salud.entrenos.length>before)w++}}});
+  if(n||w||rec)db.salud.sync=Date.now();save();importShortcut.w=w;importShortcut.rec=rec;return n+w;
 }
+async function traerWatch(){let txt='';
+  try{txt=await navigator.clipboard.readText()}catch(e){return pegarModal()}
+  const n=importShortcut(txt),w=importShortcut.w;
+  if(n){toast(w?(n-w?`Listo: entreno del Watch y ${n-w} datos de salud importados`:'Listo: entreno del Watch importado'):`Listo: ${n} datos de salud importados`);render()}
+  else if(importShortcut.rec)toast('Esos datos ya estaban importados')
+  else pegarModal('No encontré datos del Atajo en el portapapeles. Ejecuta el Atajo «Forja» y vuelve a tocar el botón, o pega el texto aquí:')}
+function pegarModal(msg){modal(`<h3>Traer datos del Watch</h3><p style="font-size:15px">${esc(msg||'Mantén pulsado el cuadro y elige Pegar:')}</p><textarea id="sc2" style="width:100%;min-height:110px"></textarea><div class="row" style="margin-top:10px;justify-content:flex-end"><button class="ghost" data-act="close">Cancelar</button><button class="pri" data-act="paste-sc2">Importar</button></div>`)}
+function syncTxt(){const t=db.salud.sync;if(!t)return'nunca';const m=Math.round((Date.now()-t)/6e4);return m<2?'hace un momento':m<60?`hace ${m} min`:m<1440?`hace ${Math.round(m/60)} h`:`hace ${Math.round(m/1440)} días`}
 async function importXML(file,prog){
   const dec=new TextDecoder(),CH=4<<20,cut=addD(today(),-400),acc={},src={};let rest='',w=null,nW=0;
   const at=(l,n)=>{const i=l.indexOf(' '+n+'="');if(i<0)return null;const j=l.indexOf('"',i+n.length+3);return l.slice(i+n.length+3,j)};
@@ -468,6 +492,9 @@ V.hoy=()=>{
     <div><small>Preparación de hoy</small><div class="num" style="font-size:36px;color:${c}">${rd.lab}</div><p style="font-size:15px;color:#d5d8dc">${rd.tip}</p></div></div><div class="chips">${rd.f.map(x=>`<span class="chip">${esc(x)}</span>`).join('')}</div>`}
   else h+=`<small>${fechaL(t)}</small><div class="num">${hecho.length?'Entreno hecho':'Hoy toca entrenar'}</div><p style="color:#d5d8dc;font-size:15px">Conecta Salud para ver tu índice de preparación (VFC, FC en reposo y sueño).</p><a href="#salud" style="color:#BFF94F">Conectar Apple Salud →</a>`;
   h+=`</section>`;
+  {const D=db.salud.dias[t]||{},falta=!D.hrv&&!D.rhr&&!D.sueno,hr=new Date().getHours();
+    if(!db.settings.ejemplo&&falta&&hr>=5)h+=`<div class="banner" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:180px"><b>Aún no hay datos del Watch de hoy.</b><br><small>Ejecuta tu Atajo «Forja mañana» y toca el botón.</small></span><button class="pri" data-act="watch">⌚ Traer datos del Watch</button></div>`;
+    else h+=`<div class="row" style="margin:12px 0 0;gap:10px;align-items:center"><button class="ghost mini" data-act="watch">⌚ Traer datos del Watch</button><small class="mut">Última vez: ${syncTxt()}</small></div>`}
   const mi=mesoInfo();if(mi)h+=`<div class="meso"><span><b>${mi.des?'Semana de descarga':'Semana '+mi.w+' de '+mi.n}</b><br>${mi.des?'Mitad de series y RPE 6–7 para recuperar':'Mesociclo · RPE objetivo '+mi.rpe+' ('+mi.rir+' reps en reserva)'}</span><span class="wk" aria-hidden="true">${Array.from({length:mi.n},(_,k)=>`<span class="${k<mi.w?(k===mi.n-1?'d':'y'):''}"></span>`).join('')}</span></div>`;
   const dc=diasCopia();if(!db.settings.ejemplo&&st.n&&(dc==null||dc>=7))h+=`<div class="banner">${dc==null?'Aún no has guardado ninguna copia de tus datos.':`Tu última copia es de hace ${dc} días.`}<button class="pri" data-act="backup">Guardar copia en Archivos / iCloud</button></div>`;
   if(db.settings.ejemplo)h+=`<div class="banner">Estás viendo datos de ejemplo.<button class="pri" data-act="reset">Borrar y empezar con los míos</button></div>`;
@@ -652,15 +679,37 @@ V.salud=()=>{
   h+=`<h2>Conectar con Apple Salud</h2>
   <p>Apple solo deja leer HealthKit a apps nativas, no a apps web. Forja usa las dos vías oficiales: la exportación de Salud (historial completo) y un Atajo diario (datos de cada mañana y de cada entreno del Watch).</p>
   <div class="card"><h3>1 · Importar historial (export.xml)</h3><ol><li>En el iPhone abre <b>Salud</b> → tu foto → <b>Exportar todos los datos de salud</b>.</li><li>Guarda el zip en Archivos, tócalo para descomprimirlo.</li><li>Elige aquí <code>apple_health_export/export.xml</code>. Se procesa en tu dispositivo; no sale de él.</li></ol><input type="file" id="xml" accept=".xml,text/xml,application/xml"><p id="xmlp" class="mut" style="font-size:14px"></p></div>
-  <div class="card"><h3>2 · Atajo diario</h3><p style="font-size:15px">Pega lo que copie tu Atajo (JSON o líneas <code>vfc: 52</code>):</p><textarea id="sc" placeholder='{"fecha":"${t}","vfc":52,"fcReposo":55,"sueno":7.4,"peso":78.2}'></textarea><div class="row" style="margin-top:8px"><button class="pri" data-act="paste-sc">Importar</button><button class="ghost" data-act="clip-sc">Pegar del portapapeles</button></div>
-  <details><summary>Cómo crear el Atajo «Forja hoy»</summary><ol>
-  <li>Atajos → <b>+</b>. Añade <b>Buscar muestras de salud</b>: tipo <i>Variabilidad de la frecuencia cardiaca</i>, fecha de inicio <i>en los últimos 1 días</i>, ordenar por <i>fecha de inicio · más reciente primero</i>, límite 1.</li>
-  <li>Repite para <i>Frecuencia cardiaca en reposo</i> y <i>Peso</i>.</li>
-  <li><b>Buscar muestras de salud</b> de <i>Análisis del sueño</i> de las últimas 12 horas → <b>Calcular estadísticas</b>: suma de <i>Duración</i> (en horas).</li>
-  <li><b>Texto</b>: <code>{"vfc":[VFC],"fcReposo":[FC],"peso":[Peso],"sueno":[Suma]}</code> usando las variables mágicas de cada paso.</li>
-  <li><b>Copiar al portapapeles</b> y después <b>Abrir app</b> → Safari, o <b>Abrir URL</b> con la dirección de Forja seguida de <code>?hk=</code> y el texto <i>codificado como URL</i>: así se importa solo al abrir.</li>
-  <li>Automatización → <b>Personal</b> → <i>Al despertar</i> (o <i>Hora del día</i> a las 8:00) y otra con <i>Entrenamiento de Apple Watch → termina</i>, ejecutando el Atajo.</li></ol>
-  <p class="mut" style="font-size:14px">Para un entreno, añade al JSON <code>"entreno":{"tipo":"Fuerza","min":62,"kcal":340,"fcMed":118,"fcMax":162}</code> usando <i>Buscar entrenamientos</i>.</p></details></div>
+  <div class="card"><h3>2 · Atajos del Apple Watch</h3><p style="font-size:15px">Última importación: <b>${syncTxt()}</b>. <button class="pri mini" data-act="watch">⌚ Traer datos del Watch</button></p><p style="font-size:15px">O pega aquí lo que copió tu Atajo:</p><textarea id="sc" placeholder='{"fecha":"${t}","vfc":52,"fcReposo":55,"sueno":7.4,"peso":78.2}'></textarea><div class="row" style="margin-top:8px"><button class="pri" data-act="paste-sc">Importar</button><button class="ghost" data-act="clip-sc">Pegar del portapapeles</button></div>
+  <details open><summary>Cómo crear los Atajos (se hace una sola vez)</summary>
+  <p style="font-size:14px">Crearás dos Atajos que el iPhone ejecuta solo: uno al despertar y otro al terminar cada entreno del Apple Watch. Cada uno copia tus datos; luego en Forja tocas <b>⌚ Traer datos del Watch</b>.</p>
+  <h4>Atajo 1 · «Forja mañana»</h4><ol>
+  <li>App <b>Atajos</b> → <b>+</b> → nómbralo <i>Forja mañana</i>.</li>
+  <li><b>Buscar muestras de salud</b> → tipo <i>Variabilidad de la frecuencia cardiaca</i>, filtro <i>Fecha de inicio · en los últimos 1 días</i>, ordenar por <i>Fecha de inicio · más reciente primero</i>, límite <i>1</i>.</li>
+  <li>Repite con <i>Frecuencia cardiaca en reposo</i> (último día, límite 1) y con <i>Peso</i> (últimos 7 días, límite 1).</li>
+  <li><b>Buscar muestras de salud</b> → <i>Análisis del sueño</i>, últimas 18 horas, filtro <i>Valor no es Despierto</i> y <i>Valor no es En cama</i>. Añade <b>Calcular estadísticas</b> → <i>Suma</i> de la <i>Duración</i>.</li>
+  <li><b>Buscar muestras de salud</b> → <i>Pasos</i>, últimos 1 días, sin límite → <b>Calcular estadísticas</b> → <i>Suma</i>. Igual con <i>Energía activa</i>.</li>
+  <li><b>Texto</b>, escribiendo una línea por dato e insertando la variable de cada paso (la burbuja azul):<pre style="white-space:pre-wrap;font-size:13px;background:var(--bg);padding:8px;border-radius:8px">forja: 1
+vfc: [Variabilidad]
+fc reposo: [Frecuencia en reposo]
+peso: [Peso]
+sueno: [Suma del sueño]
+ayer pasos: [Suma de pasos]
+ayer energia: [Suma de energía activa]</pre></li>
+  <li><b>Copiar al portapapeles</b> → y al final <b>Mostrar notificación</b>: <i>Datos listos: abre Forja</i>.</li></ol>
+  <h4>Atajo 2 · «Forja entreno»</h4><ol>
+  <li>Nuevo Atajo → <b>Buscar entrenamientos</b>, ordenar por <i>Fecha de inicio · más reciente primero</i>, límite <i>1</i>.</li>
+  <li><b>Texto</b>, usando los detalles del entrenamiento (toca la variable para elegir cada detalle):<pre style="white-space:pre-wrap;font-size:13px;background:var(--bg);padding:8px;border-radius:8px">forja: 1
+entreno tipo: [Tipo]
+entreno min: [Duración]
+entreno kcal: [Energía activa]
+entreno fcmed: [Frecuencia cardiaca media]
+entreno fcmax: [Frecuencia cardiaca máxima]</pre></li>
+  <li><b>Copiar al portapapeles</b> → <b>Mostrar notificación</b>: <i>Entreno listo: abre Forja</i>.</li></ol>
+  <h4>Que se ejecuten solos</h4><ol>
+  <li>Atajos → <b>Automatización</b> → <b>+</b> → <i>Despertar</i> (o <i>Hora del día</i>, 7:30) → elige <b>Ejecutar inmediatamente</b> → Atajo <i>Forja mañana</i>.</li>
+  <li><b>+</b> → <i>Entrenamiento de Apple Watch</i> → <i>Termina</i> → <b>Ejecutar inmediatamente</b> → Atajo <i>Forja entreno</i>.</li></ol>
+  <p class="mut" style="font-size:14px">Los nombres exactos pueden variar un poco según tu versión de iOS. Forja entiende números con coma o punto, unidades como «52 ms» o «78,2 kg», y sueño en horas, minutos o segundos. Los pasos de las últimas 24 h se guardan como los de ayer. Cuando tengas los Atajos listos, puedes compartirlos con un enlace de iCloud desde Atajos → mantener pulsado → Compartir.</p>
+  <p class="mut" style="font-size:14px">No uses «Abrir URL» con <code>?hk=</code>: abre Safari, y en el iPhone la app de la pantalla de inicio guarda sus datos aparte de Safari.</p></details></div>
   <div class="card"><h3>3 · Manual</h3><div class="grid"><label>VFC (ms)<input id="m-hrv" inputmode="decimal"></label><label>FC reposo (lpm)<input id="m-rhr" inputmode="decimal"></label><label>Sueño (h)<input id="m-sueno" inputmode="decimal"></label><label>Peso (kg)<input id="m-peso" inputmode="decimal"></label></div><button class="pri" data-act="manual" style="margin-top:10px">Guardar para hoy</button></div>`;
   return h;
 };
@@ -828,6 +877,8 @@ document.addEventListener('click',async ev=>{
   else if(a==='day'){calSel=b.dataset.f;render()}
   else if(a==='mark'){if(b.dataset.v)db.marcas[calSel]=b.dataset.v;else delete db.marcas[calSel];save();render()}
   else if(a==='del-s'){if(await ask('¿Borrar esta sesión?','Borrar')){db.sesiones=db.sesiones.filter(x=>x.id!==b.dataset.id);save();render()}}
+  else if(a==='watch')traerWatch();
+  else if(a==='paste-sc2'){const n=importShortcut($('#sc2').value),w=importShortcut.w;close();toast(n?(w?`Listo: entreno del Watch y ${n-w} datos importados`:`Listo: ${n} datos importados`):'No se reconoció ningún dato');if(n)render()}
   else if(a==='paste-sc'){const n=importShortcut($('#sc').value);toast(n?`Importados ${n} valores`:'No se reconoció ningún dato');if(n)render()}
   else if(a==='clip-sc'){try{$('#sc').value=await navigator.clipboard.readText()}catch(e){toast('Mantén pulsado el cuadro y elige Pegar')}}
   else if(a==='manual'){const n=mergeDay(today(),{hrv:$('#m-hrv').value.replace(',','.'),rhr:$('#m-rhr').value.replace(',','.'),sueno:$('#m-sueno').value.replace(',','.'),peso:$('#m-peso').value.replace(',','.')});if(+$('#m-peso').value.replace(',','.'))db.settings.peso=+$('#m-peso').value.replace(',','.');save();toast(n?'Guardado':'Escribe algún valor');if(n)render()}
