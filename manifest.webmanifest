@@ -1,7 +1,7 @@
 {
   "name": "Forja · entrenos",
   "short_name": "Forja",
-  "description": "Registro de entrenos de fuerza con descansos calculados, progresión de cargas, métricas, hitos y datos de Apple Salud.",
+  "description": "Registro de entrenos de fuerza con descansos calculados, progresión de cargas, medidas corporales, nivel de salud, métricas e hitos.",
   "lang": "es",
   "start_url": "./#hoy",
   "scope": "./",

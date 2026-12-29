@@ -1,6 +1,6 @@
 # Forja · entrenos
 
-App web gratuita para registrar entrenamientos de fuerza: rutinas Empuje / Tirón / Pierna y Columna y core con rotación semanal, descansos calculados, progresión de cargas, mesociclos con descarga, superseries, recuperación por músculo, métricas, hitos y datos de Apple Salud.
+App web gratuita para registrar entrenamientos de fuerza: rutinas Empuje / Tirón / Pierna y Columna y core con rotación semanal, descansos calculados, progresión de cargas, mesociclos con descarga, superseries, recuperación por músculo, métricas, hitos, medidas corporales con nivel de salud, registro manual de actividades del Apple Watch y ajuste de carga por dolor.
 
 ## Instalar (copia local en tu teléfono)
 
